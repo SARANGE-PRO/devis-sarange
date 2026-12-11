@@ -38,7 +38,7 @@ export const PARTNER_STATUS = Object.freeze({
   signed: { label: 'Signé', className: 'bg-emerald-100 text-emerald-700' },
   refused: { label: 'Refusé', className: 'bg-red-100 text-red-700' },
   expired: { label: 'Expiré', className: 'bg-amber-100 text-amber-700' },
-  deleted: { label: 'Supprimé par SARANGE', className: 'bg-slate-200 text-slate-500' },
+  deleted: { label: 'Supprimé', className: 'bg-slate-200 text-slate-500' },
 });
 
 export const getPartnerStatus = (status) => PARTNER_STATUS[status] || PARTNER_STATUS.draft;

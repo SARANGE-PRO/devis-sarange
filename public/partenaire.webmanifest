@@ -1,0 +1,19 @@
+{
+  "id": "/partenaire",
+  "name": "SARANGE Partenaire",
+  "short_name": "SARANGE Devis",
+  "description": "Espace partenaire SARANGE : devis de volets roulants solaires, envoi et signature.",
+  "start_url": "/partenaire",
+  "scope": "/partenaire",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "/app-emblem.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

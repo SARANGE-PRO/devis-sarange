@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, LogOut, Sun } from 'lucide-react';
+import { Loader2, LogOut, Sun, UserRound } from 'lucide-react';
 
 import FirebaseAuthCard from '@/components/FirebaseAuthCard';
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
 import PartnerQuoteEditor from '@/components/partner/PartnerQuoteEditor';
+import PartnerProfile from '@/components/partner/PartnerProfile';
 import PartnerQuoteList from '@/components/partner/PartnerQuoteList';
 import { partnerFetch } from '@/components/partner/partner-fetch';
 
@@ -41,6 +42,11 @@ function PartnerWorkspace({ user, isAdmin }) {
     void refresh();
   }, [refresh]);
 
+  const backToList = () => {
+    setView({ mode: 'list', quoteId: '' });
+    void refresh();
+  };
+
   if (view.mode === 'edit') {
     return (
       <PartnerQuoteEditor
@@ -48,16 +54,25 @@ function PartnerWorkspace({ user, isAdmin }) {
         user={user}
         catalog={catalog}
         quoteId={view.quoteId}
-        onClose={() => {
-          setView({ mode: 'list', quoteId: '' });
-          void refresh();
-        }}
+        onClose={backToList}
       />
     );
   }
 
+  if (view.mode === 'profile') {
+    return <PartnerProfile user={user} onClose={() => setView({ mode: 'list', quoteId: '' })} />;
+  }
+
   return (
-    <PartnerQuoteList
+    <>
+      <div className="mb-3 flex justify-end">
+        <button type="button" onClick={() => setView({ mode: 'profile', quoteId: '' })}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600">
+          <UserRound size={15} /> Mon profil et mes e-mails
+        </button>
+      </div>
+      <PartnerQuoteList
+      user={user}
       quotes={quotes}
       loading={loading}
       error={error}
@@ -65,7 +80,8 @@ function PartnerWorkspace({ user, isAdmin }) {
       onRefresh={() => void refresh()}
       onNew={() => setView({ mode: 'edit', quoteId: '' })}
       onOpen={(quoteId) => setView({ mode: 'edit', quoteId })}
-    />
+      />
+    </>
   );
 }
 

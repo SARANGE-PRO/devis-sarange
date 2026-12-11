@@ -156,6 +156,9 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pendingSend, setPendingSend] = useState('');
+  const [sendMessage, setSendMessage] = useState('');
+  const [defaultSendMessage, setDefaultSendMessage] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [sent, setSent] = useState(null);
   const topRef = useRef(null);
 
@@ -192,6 +195,22 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
       cancelled = true;
     };
   }, [initialQuoteId, user]);
+
+  // Message d'envoi proposé : celui du profil, sinon le message par défaut.
+  useEffect(() => {
+    let cancelled = false;
+    partnerFetch(user, '/api/partner/profile')
+      .then((data) => {
+        if (cancelled) return;
+        const message = data.profile?.message || data.defaults?.message || '';
+        setDefaultSendMessage(message);
+        setSendMessage(message);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const locked = quoteState?.status === 'signed';
   const touch = () => {
@@ -338,7 +357,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
       const pdfUploadId = await uploadQuoteDeliveryPdf({ idToken, arrayBuffer, endpoint: '/api/partner/upload' });
       const result = await partnerFetch(user, '/api/partner/send', {
         method: 'POST',
-        body: { quoteId: saved.quoteId, pdfUploadId, pdfInfo },
+        body: { quoteId: saved.quoteId, pdfUploadId, pdfInfo, message: sendMessage },
       });
       setQuoteState(result);
       if (mode === 'sign' && result.signingUrl) {
@@ -350,6 +369,19 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
     } catch (sendError) {
       setError(sendError.message);
     } finally {
+      setBusy('');
+    }
+  };
+
+  const handleDelete = async () => {
+    setBusy('delete');
+    setError('');
+    try {
+      await partnerFetch(user, '/api/partner/quotes', { method: 'POST', body: { action: 'delete', quoteId } });
+      onClose();
+    } catch (deleteError) {
+      setError(deleteError.message);
+      setConfirmDelete(false);
       setBusy('');
     }
   };
@@ -728,6 +760,31 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
       {error ? <p className="rounded-2xl bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p> : null}
       {notice ? <p className="rounded-2xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{notice}</p> : null}
 
+      {/* Suppression : discrète, en bas de page, avec confirmation. */}
+      {quoteId && !locked ? (
+        <div className="pt-4 text-center text-sm">
+          {confirmDelete ? (
+            <div className="space-y-2 rounded-2xl border border-red-200 bg-red-50 p-3 text-red-900">
+              <p>
+                Supprimer ce devis ?{['sent', 'viewed', 'expired'].includes(quoteState?.status) ? ' Son lien de signature ne fonctionnera plus.' : ''}
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setConfirmDelete(false)}
+                  className="h-10 flex-1 rounded-xl border border-slate-200 bg-white font-semibold text-slate-600">Annuler</button>
+                <button type="button" onClick={() => void handleDelete()} disabled={Boolean(busy)}
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-red-700 font-bold text-white disabled:opacity-40">
+                  {busy === 'delete' ? <Loader2 size={16} className="animate-spin" /> : null} Supprimer
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmDelete(true)} className="text-slate-400 underline hover:text-red-700">
+              Supprimer ce devis
+            </button>
+          )}
+        </div>
+      ) : null}
+
       {/* ── Actions (barre fixe en bas d'écran) ── */}
       {!locked ? (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 p-3 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] backdrop-blur">
@@ -739,6 +796,17 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
                     ? `Le devis est envoyé par e-mail à ${client.email} (sa copie), puis la page de signature s’ouvre sur cet appareil pour que le client signe maintenant.`
                     : `Le devis part par e-mail à ${client.email}, depuis SARANGE, avec son lien de signature. Vous et SARANGE recevez une copie.`}
                 </p>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Message au client
+                  <textarea value={sendMessage} onChange={(event) => setSendMessage(event.target.value)} maxLength={2000}
+                    className="mt-1 max-h-48 min-h-24 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900 focus:border-[#0F172A] focus:outline-none" />
+                  <span className="flex justify-between font-normal text-slate-500">
+                    Bonjour, bouton de signature et signature SARANGE ajoutés automatiquement.
+                    {sendMessage !== defaultSendMessage ? (
+                      <button type="button" onClick={() => setSendMessage(defaultSendMessage)} className="underline">Rétablir</button>
+                    ) : null}
+                  </span>
+                </label>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setPendingSend('')}
                     className="h-12 flex-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600">Annuler</button>

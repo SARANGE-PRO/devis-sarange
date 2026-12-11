@@ -1337,6 +1337,22 @@ mensuels, transport, achat-revente.
   cotes : `applySpecialPrices` ne l'applique que si la teinte et les cotes
   n'ont pas change. Le devis est alors recalcule et devient envoyable.
 
+- Recherche (client, numero, ville, e-mail, telephone ; sans accents),
+  relance des devis envoyes (memes e-mails a 3 niveaux que le bureau, via
+  `sendQuoteSignatureReminder` ; `reminderCount`/`lastReminder` sur le
+  dossier), suppression discrete en bas du devis : le devis part dans
+  `users/{owner}/quotes_corbeille` (30 jours, restaurable depuis « Mes
+  devis »), son lien de signature cesse de fonctionner ; un devis signe ne
+  se supprime pas. La liste n'affiche que les devis qui existent encore.
+- Personnalisation (`lib/partner/partner-profile.mjs`, `partnerProfiles/{uid}`
+  serveur seulement, route `/api/partner/profile`) : nom affiche, telephone
+  (ligne « Votre conseiller » et relances) et message d'envoi par defaut,
+  modifiable a chaque envoi. Pour une session partenaire, les e-mails parlent
+  de volets roulants (message par defaut, relances) et non de menuiseries.
+- PWA : `public/partenaire.webmanifest` (start_url et scope `/partenaire`),
+  declare par `app/partenaire/page.js` : installee depuis l'espace
+  partenaire, l'application s'ouvre sur /partenaire, pas sur le bureau.
+
 ### 17.3 ter Administration (`/partenaires-admin`)
 
 - Page a part, administrateurs seulement (`/api/partner/admin` revérifie le
