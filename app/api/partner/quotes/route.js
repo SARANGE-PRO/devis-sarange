@@ -50,7 +50,7 @@ export async function POST(request) {
     const payload =
       body?.action === 'save'
         ? await savePartnerQuote({ partnerId, decodedToken, access, quoteId: body?.quoteId || '', input })
-        : await previewPartnerQuote({ partnerId, access, input });
+        : await previewPartnerQuote({ partnerId, decodedToken, access, quoteId: body?.quoteId || '', input });
     return NextResponse.json(payload, { headers: NO_STORE });
   } catch (error) {
     if (!error?.statusCode) console.error('[POST /api/partner/quotes]', error);

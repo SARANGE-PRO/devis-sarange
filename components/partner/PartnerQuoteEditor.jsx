@@ -161,7 +161,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
         const dossier = data.input?.dossier || {};
         setClient({ ...EMPTY_CLIENT, ...(data.client || {}) });
         setWithPose(dossier.withPose === true);
-        setVatRate(dossier.vatRate === 10 ? 10 : 20);
+        setVatRate([5.5, 10].includes(dossier.vatRate) ? dossier.vatRate : 20);
         setDiscountPercent(dossier.discountPercent ? String(dossier.discountPercent) : '');
         setVolets(
           (dossier.volets || []).map((volet) => ({
@@ -227,7 +227,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
       try {
         const data = await partnerFetch(user, '/api/partner/quotes', {
           method: 'POST',
-          body: { action: 'preview', input: pricingInput },
+          body: { action: 'preview', quoteId, input: pricingInput },
         });
         if (cancelled) return;
         setPreview(data);
@@ -242,7 +242,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [pricingInput, loadingQuote, user]);
+  }, [pricingInput, loadingQuote, user, quoteId]);
 
   const pricing = preview?.pricing || null;
   const linesById = useMemo(
@@ -538,6 +538,12 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
                         {COLORS.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}
                       </select>
                     </Field>
+                    {volet.color === 'autre' ? (
+                      <Field label="Teinte demandée (RAL, référence…)" className="col-span-3">
+                        <input className={inputClass} maxLength={60} placeholder="ex. RAL 7016 sablé"
+                          value={detail.colorName || ''} onChange={(event) => updateDetail(volet.id, 'colorName', event.target.value)} />
+                      </Field>
+                    ) : null}
                     <Field label="Type de pose" className="col-span-3 md:col-span-1">
                       <select className={inputClass} value={detail.poseType || ''} onChange={(event) => updateDetail(volet.id, 'poseType', event.target.value)}>
                         {POSE_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
@@ -593,7 +599,8 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
               ) : null}
               <Field label="TVA">
                 <select className={inputClass} value={vatRate} onChange={(event) => { setVatRate(Number(event.target.value)); touch(); }}>
-                  <option value={10}>10 % — logement de plus de 2 ans (attestation signée par le client)</option>
+                  <option value={5.5}>5,5 % — rénovation énergétique, logement de plus de 2 ans</option>
+                  <option value={10}>10 % — logement de plus de 2 ans</option>
                   <option value={20}>20 %</option>
                 </select>
               </Field>

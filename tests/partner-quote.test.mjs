@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 
 const { computePartnerDossier, toPartnerView } = await import('../lib/partner/partner-pricing.mjs');
 const {
+  applySpecialPrices,
   buildPartnerCartItems,
   buildPartnerQuoteSettings,
   computePartnerEvacuation,
@@ -234,4 +235,24 @@ run('teinte hors standard : enregistrable en estimation, jamais envoyable', () =
   assert.equal(pricing.status.canSend, false);
   assert.ok(pricing.status.issues.some((issue) => issue.code === 'price-pending'));
   assert.match(cartItems[0].customDescription, /prix estimatif/);
+});
+
+run('teinte hors standard : prix SARANGE appliqué seulement si teinte « autre » et mêmes cotes', () => {
+  const special = { a: { publicTtc: 900, widthMm: 1200, heightMm: 1400 } };
+  const base = { id: 'a', widthMm: 1200, heightMm: 1400, quantity: 1, color: 'autre' };
+  assert.equal(applySpecialPrices([base], special)[0].specialColorPublicTtc, 900);
+  // Cotes modifiées après validation : le prix ne vaut plus, retour en attente.
+  assert.equal('specialColorPublicTtc' in applySpecialPrices([{ ...base, widthMm: 1300 }], special)[0], false);
+  assert.equal('specialColorPublicTtc' in applySpecialPrices([{ ...base, color: 'blanc' }], special)[0], false);
+  // Un prix envoyé par le navigateur est toujours retiré.
+  assert.equal('specialColorPublicTtc' in applySpecialPrices([{ ...base, specialColorPublicTtc: 1 }], {})[0], false);
+});
+
+run('devis à 5,5 % avec pose : totaux du devis = moteur', () => {
+  const quote = buildQuote(
+    { withPose: true, vatRate: 5.5, volets: [{ id: 'a', widthMm: 1200, heightMm: 1400, quantity: 2 }] },
+    { removeOldShutters: true }
+  );
+  assert.equal(quote.pricing.totals.vatRate, 5.5);
+  assertSameTotals(quote, '5,5 %');
 });

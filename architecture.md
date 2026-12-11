@@ -1285,8 +1285,14 @@ mensuels, transport, achat-revente.
   SARANGE n'a pas saisi le prix fournisseur (champ reserve aux administrateurs).
 - `toPartnerView` retire tout ce qui est interne (couts, parts, marges) : seule
   forme renvoyee a un compte partenaire. `sanitizePartnerDossierInput` borne la
-  saisie (TVA 20 % en fourniture seule, 10 % ou 20 % avec pose, jamais 5,5 % ;
-  prix speciaux et couts de livraison reserves aux administrateurs).
+  saisie (TVA 20 % en fourniture seule, 5,5 %, 10 % ou 20 % avec pose ; a
+  5,5 % ou 10 % le PDF imprime l'encart de certification, que le client
+  valide en signant ; prix speciaux et couts de livraison reserves aux
+  administrateurs ; champs facultatifs omis, jamais `undefined`).
+- Hypotheses datees : `publishPartnerHypotheses` publie une nouvelle version
+  du modele (taux, parts internes, couts unitaires ; couts matiere repris de
+  la version de base) avec une date d'effet. Le calcul prend la derniere
+  version dont la date d'effet est passee (heure de Paris).
 
 ### 17.3 bis Devis, envoi et signature
 
@@ -1320,6 +1326,26 @@ mensuels, transport, achat-revente.
 - « Faire signer » : envoi par e-mail puis ouverture de `/signature/<id>` sur
   l'appareil du partenaire (le client signe sur place ; un devis deja envoye
   et inchange s'ouvre sans renvoi). « Ecran client » masque le gain.
+- Teinte hors standard : le partenaire saisit la teinte demandee
+  (`details.volets[id].colorName`) ; SARANGE saisit le prix public TTC dans
+  l'administration, stocke dans `partnerDossiers/{id}.specialPrices` avec les
+  cotes : `applySpecialPrices` ne l'applique que si la teinte et les cotes
+  n'ont pas change. Le devis est alors recalcule et devient envoyable.
+
+### 17.3 ter Administration (`/partenaires-admin`)
+
+- Page a part, administrateurs seulement (`/api/partner/admin` revérifie le
+  role a chaque appel, sans cache). Ne figure dans aucun menu.
+- Dossiers : prix client HT/TTC, part du partenaire, parts internes, SAV,
+  couts, marges contributive et complete de SARANGE (EUR et %), voyant
+  vert/rouge selon les seuils, remise forcee, note, prix des teintes hors
+  standard, case « commission payee » sur les devis signes.
+- Releves mensuels (devis signes, par mois de signature) : totaux, export CSV
+  complet (interne) et export CSV a transmettre au partenaire (ses montants
+  seulement).
+- Hypotheses : version en vigueur, versions programmees, publication d'une
+  nouvelle version avec date d'effet. Les devis enregistres gardent leur
+  calcul.
 
 ### 17.4 Acces
 
@@ -1343,4 +1369,7 @@ forcees) sont dans `MATCOM/partner-pricing.private.test.mjs`, executes
 seulement sur le poste qui possede l'extraction privee.
 `tests/partner-quote.test.mjs` : le devis retombe au centime sur le moteur
 (HT, TVA, TTC) avec pose, accessoires, evacuation, remise libre et forcee ;
-contrat, reglement, fiche client, teinte en attente non envoyable.
+contrat, reglement, fiche client, teinte en attente non envoyable, prix de
+teinte applique seulement aux memes cotes, devis a 5,5 %. Le test du moteur
+couvre aussi les hypotheses modifiees (bornes, parts existantes seulement) et
+l'absence de valeur `undefined` dans la saisie nettoyee.

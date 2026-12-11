@@ -7,6 +7,7 @@ import {
   getPoseTierPrice,
   getTariffBounds,
   sanitizePartnerDossierInput,
+  sanitizePartnerHypotheses,
   toPartnerView,
 } from '../lib/partner/partner-pricing.mjs';
 
@@ -262,9 +263,36 @@ run('saisie navigateur nettoyée : bornes, TVA, prix spéciaux réservés à SAR
 
   const admin = sanitizePartnerDossierInput({ ...raw, withPose: true, volets: [{ ...raw.volets[0], color: 'autre' }] }, { allowSpecialPrices: true });
   assert.equal(admin.vatRate, 10);
-  assert.equal(sanitizePartnerDossierInput({ ...raw, withPose: true, vatRate: 5.5 }).vatRate, 20);
+  // 5,5 % : avec pose seulement (rénovation énergétique) ; jamais en fourniture seule.
+  assert.equal(sanitizePartnerDossierInput({ ...raw, withPose: true, vatRate: 5.5 }).vatRate, 5.5);
+  assert.equal(sanitizePartnerDossierInput({ ...raw, withPose: false, vatRate: 5.5 }).vatRate, 20);
+  assert.equal(sanitizePartnerDossierInput({ ...raw, withPose: true, vatRate: 7 }).vatRate, 20);
   assert.equal(admin.volets[0].specialColorPublicTtc, 1);
   assert.equal(admin.extras[0].costHt, 0);
+});
+
+run('saisie nettoyée : aucun champ undefined (refusé par Firestore)', () => {
+  const clean = sanitizePartnerDossierInput({
+    volets: [{ widthMm: 1200, heightMm: 1400, quantity: 1 }],
+    accessories: [{ id: 'box-rollappx', quantity: 1 }],
+  });
+  const hasUndefined = (value) =>
+    value === undefined || (value && typeof value === 'object' && Object.values(value).some(hasUndefined));
+  assert.equal(hasUndefined(clean), false);
+  assert.equal('unitPriceHt' in clean.volets[0], false);
+  assert.equal(sanitizePartnerDossierInput({ volets: [{ unitPriceHt: 99 }] }).volets[0].unitPriceHt, 99);
+});
+
+run('hypothèses modifiées par SARANGE : bornées, parts existantes seulement', () => {
+  const next = sanitizePartnerHypotheses(
+    { hypotheses: { partnerRateWithPose: 0.2 }, internalShares: [{ id: 'interne', rate: 0.05 }, { id: 'pirate', rate: 0.5 }] },
+    syntheticModel
+  );
+  assert.equal(next.hypotheses.partnerRateWithPose, 0.2);
+  assert.equal(next.hypotheses.savRate, 0.02);
+  assert.deepEqual(next.internalShares, [{ id: 'interne', label: 'Part interne', rate: 0.05 }]);
+  assert.throws(() => sanitizePartnerHypotheses({ hypotheses: { savRate: -1 } }, syntheticModel));
+  assert.throws(() => sanitizePartnerHypotheses({ hypotheses: { partnerRateWithPose: 0.8 } }, syntheticModel));
 });
 
 run('vue partenaire : aucun coût, aucune part interne, aucune marge SARANGE', () => {
