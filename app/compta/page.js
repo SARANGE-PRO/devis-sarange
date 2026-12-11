@@ -656,10 +656,11 @@ export default function ComptaPage() {
   const showMoreQuotes = () =>
     setVisibleWindow({ key: filtersKey, count: visibleCount + COMPTA_PAGE_SIZE });
 
-  // Devis signés sans lignes facturables figées (signés avant ce mécanisme) :
-  // sarange-finances ne peut pas les facturer tant qu'ils ne sont pas préparés.
+  // Devis numérotés sans lignes facturables figées (enregistrés avant ce
+  // mécanisme), signés en ligne ou non (un devis accepté sur papier se facture
+  // aussi) : sarange-finances ne peut pas les facturer tant qu'ils ne sont pas préparés.
   const quotesToPrepare = useMemo(
-    () => quotes.filter((quote) => isQuoteSigned(quote) && !quote.invoicing?.v),
+    () => quotes.filter((quote) => (quote.quoteNumber || isQuoteSigned(quote)) && !quote.invoicing?.v),
     [quotes]
   );
 
@@ -683,7 +684,7 @@ export default function ComptaPage() {
     }
     if (done) {
       setActionMessage(
-        `${done} devis signé${done > 1 ? 's' : ''} prêt${done > 1 ? 's' : ''} à facturer dans SARANGE Finances.`
+        `${done} devis prêt${done > 1 ? 's' : ''} à facturer dans SARANGE Finances.`
       );
     }
     if (failed.length) setActionWarning(`Non préparés : ${failed.join(', ')}.`);
@@ -982,8 +983,7 @@ export default function ComptaPage() {
           {quotesToPrepare.length > 0 && (
             <div className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 shadow-sm sm:flex-row sm:items-center sm:justify-between">
               <p>
-                <strong>{quotesToPrepare.length}</strong> devis signé
-                {quotesToPrepare.length > 1 ? 's' : ''} pas encore prêt
+                <strong>{quotesToPrepare.length}</strong> devis pas encore prêt
                 {quotesToPrepare.length > 1 ? 's' : ''} à facturer dans SARANGE Finances
                 (lignes de facture à figer depuis ce poste).
               </p>
