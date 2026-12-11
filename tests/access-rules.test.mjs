@@ -22,7 +22,7 @@ run('listes d’adresses : nettoyage, casse, doublons', () => {
   assert.deepEqual(parseEmailList(' A@b.fr, a@B.FR ; c@d.fr\npas-une-adresse'), ['a@b.fr', 'c@d.fr']);
   assert.deepEqual(parseEmailList(['X@y.fr']), ['x@y.fr']);
   assert.deepEqual(parseEmailList(''), []);
-  assert.deepEqual(normalizeAccessConfig(null), { enforced: false, allowedEmails: [], admins: [] });
+  assert.deepEqual(normalizeAccessConfig(null), { enforced: false, allowedEmails: [], admins: [], partners: [] });
 });
 
 run('liste non appliquée et environnement vide : accès ouvert (comportement historique)', () => {
@@ -114,6 +114,47 @@ run('un administrateur ne peut ni se retirer ni se rétrograder', () => {
   // Un autre administrateur peut le faire.
   const next = applyAccessAction(config, { action: 'remove', email: 'chef@gmail.com', actorEmail: 'autre@gmail.com' });
   assert.deepEqual(next.admins, []);
+});
+
+run('partenaire : jamais d’accès à l’app interne, même liste non appliquée', () => {
+  const config = { enforced: false, partners: ['Vendeur@Gmail.com'] };
+  const partner = evaluateAccess({ email: 'vendeur@gmail.com', config });
+  assert.deepEqual(
+    [partner.allowed, partner.isPartner, partner.isAdmin, partner.reason],
+    [false, true, false, 'partner']
+  );
+  // Adresse non vérifiée : aucun rôle partenaire.
+  const unverified = evaluateAccess({ email: 'vendeur@gmail.com', emailVerified: false, config });
+  assert.deepEqual([unverified.allowed, unverified.isPartner, unverified.reason], [false, false, 'unverified']);
+  // Un administrateur listé aussi en partenaire reste administrateur.
+  const both = evaluateAccess({ email: 'chef@gmail.com', config: { partners: ['chef@gmail.com'], admins: ['chef@gmail.com'] } });
+  assert.deepEqual([both.allowed, both.isAdmin, both.isPartner], [true, true, false]);
+  // Liste d'environnement (DEVIS_PARTNER_EMAILS) : même effet.
+  const viaEnv = evaluateAccess({ email: 'Vendeur2@gmail.com', config: null, envPartners: 'vendeur2@gmail.com' });
+  assert.deepEqual([viaEnv.allowed, viaEnv.isPartner], [false, true]);
+  // Un compte ordinaire n'est pas partenaire.
+  assert.equal(evaluateAccess({ email: 'autre@gmail.com', config }).isPartner, false);
+  assert.match(describeAccessDenial({ email: 'vendeur@gmail.com', reason: 'partner' }), /espace partenaire/);
+});
+
+run('partenaire : ajout, changement de rôle et retrait', () => {
+  let config = applyAccessAction(null, { action: 'add', email: 'Vendeur@gmail.com', role: 'partner', actorEmail: 'chef@gmail.com' });
+  assert.deepEqual(config.partners, ['vendeur@gmail.com']);
+  assert.deepEqual(config.allowedEmails, []);
+  config = applyAccessAction(config, { action: 'add', email: 'vendeur@gmail.com', role: 'user', actorEmail: 'chef@gmail.com' });
+  assert.deepEqual([config.partners, config.allowedEmails], [[], ['vendeur@gmail.com']]);
+  config = applyAccessAction(config, { action: 'add', email: 'vendeur@gmail.com', role: 'partner', actorEmail: 'chef@gmail.com' });
+  config = applyAccessAction(config, { action: 'remove', email: 'vendeur@gmail.com', actorEmail: 'chef@gmail.com' });
+  assert.deepEqual([config.partners, config.allowedEmails, config.admins], [[], [], []]);
+  // Un administrateur ne peut pas se rétrograder lui-même en partenaire.
+  assert.throws(
+    () =>
+      applyAccessAction(
+        { admins: ['chef@gmail.com'] },
+        { action: 'add', email: 'chef@gmail.com', role: 'partner', actorEmail: 'chef@gmail.com' }
+      ),
+    /propre rôle/
+  );
 });
 
 run('messages : refus et invitation', () => {

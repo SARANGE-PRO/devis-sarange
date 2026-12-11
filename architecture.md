@@ -1220,3 +1220,87 @@ toutes sur la premiere ligne (`leadShowAllPhotos`). `leadImport.photos` garde
 la liste. Dans le panier, `components/LeadPhotoStrip.jsx` lit
 `GET /api/leads/photos?leadId=` (jeton Firebase, URL signees v4 d'une heure)
 une fois par projet et affiche les vignettes sous la ligne.
+
+## 17. Espace partenaire (`/partenaire`) : volets solaires vendus par un apporteur
+
+Un partenaire (aujourd'hui MAT COM) vend des volets roulants solaires **au nom
+de SARANGE** (vente directe : SARANGE facture le client). Il a son propre
+espace, separe de l'application interne. Etape 1 livree : socle (role, grille,
+moteur de calcul, route de calcul, chiffrage rapide). A venir : ecran de devis
+complet, PDF et signature, suivi apres signature, espace admin des gains.
+
+### 17.1 Confidentialite : le depot est PUBLIC
+
+- `MATCOM/` (classeurs de travail, modele economique confidentiel, extraction
+  privee, tests sur les chiffres reels) est dans `.gitignore` : **jamais
+  versionne**.
+- Versionnee : uniquement la grille publique `data/partner/matcom-tarif.json`
+  (prix public TTC par taille, coffre, moteur, accessoires au prix public,
+  paliers de pose), deja connue du partenaire.
+- Le modele confidentiel (couts matiere par taille, couts accessoires,
+  hypotheses, parts internes, seuils de marge) vit dans Firestore
+  `partnerModels/{partnerId}` (+ copie datee `versions/{version}`), sans
+  regle d'ouverture : lecture serveur uniquement (Admin SDK).
+- Le code ne contient aucun chiffre ni nom de beneficiaire interne : les
+  parts internes sont des donnees du modele (`internalShares`).
+
+### 17.2 Chaine de donnees
+
+1. `python scripts/partner/extract-matcom.py` (openpyxl) lit les classeurs de
+   `MATCOM/`, **verifie que les 1 157 prix publics recalcules par le modele
+   sont identiques a la grille partenaire**, puis ecrit la grille publique et
+   `MATCOM/matcom-model.private.json`.
+2. Publication dans Firestore, au choix :
+   - dans l'app : administrateur connecte sur `/partenaire`, carte « Modele de
+     prix confidentiel », fichier `MATCOM/matcom-model.private.json` ->
+     `POST /api/partner/model` (administrateurs uniquement ; `GET` ne renvoie
+     que la version publiee, jamais le contenu) ;
+   - depuis le poste : `node scripts/publish-matcom-model.mjs --key=<cle de
+     compte de service>` (les variables Firebase Admin de Vercel sont
+     « sensibles » et arrivent vides avec `vercel env pull`).
+   Dans les deux cas le modele est controle contre la grille publique (chaque
+   taille et chaque accessoire a un cout) ; `--dry-run` calcule en plus le
+   dossier temoin de la proposition (340,65 EUR) sans rien ecrire.
+3. `lib/partner/partner-model-service.js` (server-only) lit le modele (cache
+   5 min) et calcule ; `POST /api/partner/pricing` renvoie la vue partenaire.
+
+### 17.3 Moteur `lib/partner/partner-pricing.mjs` (pur, teste)
+
+- Cote tableau arrondie a la taille superieure de la grille (2150 mm seulement
+  en 1200 et 1600 de large) ; hors grille = bloquant.
+- Pose : palier degressif selon le nombre total de volets, releve au plancher
+  automatique qui tient les seuils de marge.
+- Assiette des commissions = CA HT - transport refacture au cout reel -
+  evacuation. Part partenaire 15 % (fourniture seule) / 18 % (avec pose),
+  parts internes et provision SAV selon le modele.
+- Remise maximale = celle qui tient les seuils de marge SARANGE. Au-dela :
+  remise « forcee », double confirmation exigee, marge SARANGE figee, parts
+  internes proportionnelles au CA reel, surplus pris sur la part du
+  partenaire ; refusee quand cette part deviendrait negative.
+- Teinte hors standard : prix en attente (estimation seulement) tant que
+  SARANGE n'a pas saisi le prix fournisseur (champ reserve aux administrateurs).
+- `toPartnerView` retire tout ce qui est interne (couts, parts, marges) : seule
+  forme renvoyee a un compte partenaire. `sanitizePartnerDossierInput` borne la
+  saisie (TVA 20 % en fourniture seule, prix speciaux et couts de livraison
+  reserves aux administrateurs).
+
+### 17.4 Acces
+
+- `appAccess/devis.partners` : liste geree dans Parametres > Acces (role
+  « Partenaire »). Un partenaire a `allowed = false` (aucune page ni route de
+  l'application interne, meme liste non appliquee) et `isPartner = true`.
+  Variable d'environnement equivalente, facultative : `DEVIS_PARTNER_EMAILS`
+  (meme principe que `DEVIS_ADMIN_EMAILS`).
+- `verifyPartnerFromRequest` (lib/firebase/admin.js) protege `/api/partner/*`
+  (partenaire ou administrateur).
+- `FirebaseProvider` garde le partenaire connecte et le renvoie vers
+  `/partenaire` depuis toute autre page (sauf `/signature` et `/reception`).
+
+### 17.5 Tests
+
+`tests/partner-pricing.test.mjs` : grille (liste blanche des champs publics),
+arrondis, coffre et moteur, pose, commissions de l'exemple (198,38 / 340,65),
+remise forcee, teinte speciale, extras, nettoyage de saisie, vue partenaire.
+Les tests sur les chiffres reels (remise max 1,28 %, tableau des remises
+forcees) sont dans `MATCOM/partner-pricing.private.test.mjs`, executes
+seulement sur le poste qui possede l'extraction privee.

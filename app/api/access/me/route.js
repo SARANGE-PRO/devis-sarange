@@ -18,6 +18,7 @@ export async function GET(request) {
       email: user.email || '',
       allowed: access.allowed,
       isAdmin: access.isAdmin,
+      isPartner: access.isPartner === true,
       enforced: access.enforced,
       reason: access.reason,
     });

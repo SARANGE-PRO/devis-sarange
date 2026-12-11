@@ -199,8 +199,15 @@ export default function AccessSettingsSection() {
     }
   };
 
-  const copyInvitation = async (email) => {
-    const text = buildAccessInvitationText({ email, appUrl: PUBLIC_BASE_URL });
+  const copyInvitation = async (email, role) => {
+    const text =
+      role === ACCESS_ROLES.PARTNER
+        ? [
+            'Bonjour,',
+            `votre espace partenaire SARANGE est ouvert : ${PUBLIC_BASE_URL}/partenaire`,
+            `Connectez-vous avec le bouton Google et le compte ${normalizeEmail(email)}.`,
+          ].join('\n')
+        : buildAccessInvitationText({ email, appUrl: PUBLIC_BASE_URL });
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(email);
@@ -228,8 +235,22 @@ export default function AccessSettingsSection() {
     (view.admins || []).forEach((email) => push(email, ACCESS_ROLES.ADMIN, 'app'));
     (view.envAllowedEmails || []).forEach((email) => push(email, ACCESS_ROLES.USER, 'env'));
     (view.allowedEmails || []).forEach((email) => push(email, ACCESS_ROLES.USER, 'app'));
+    const pushPartner = (email, source) => {
+      const key = normalizeEmail(email);
+      // Un administrateur listé aussi en partenaire reste administrateur.
+      if (!key || map.get(key)?.role === ACCESS_ROLES.ADMIN) return;
+      const existing = map.get(key);
+      if (existing?.role === ACCESS_ROLES.PARTNER) {
+        existing.sources.add(source);
+        return;
+      }
+      map.set(key, { email: key, role: ACCESS_ROLES.PARTNER, sources: new Set([source]) });
+    };
+    (view.envPartners || []).forEach((email) => pushPartner(email, 'env'));
+    (view.partners || []).forEach((email) => pushPartner(email, 'app'));
+    const roleOrder = { [ACCESS_ROLES.ADMIN]: 0, [ACCESS_ROLES.USER]: 1, [ACCESS_ROLES.PARTNER]: 2 };
     return Array.from(map.values()).sort((a, b) => {
-      if (a.role !== b.role) return a.role === ACCESS_ROLES.ADMIN ? -1 : 1;
+      if (a.role !== b.role) return roleOrder[a.role] - roleOrder[b.role];
       return a.email.localeCompare(b.email);
     });
   }, [view]);
@@ -365,6 +386,7 @@ export default function AccessSettingsSection() {
                 >
                   <option value={ACCESS_ROLES.USER}>Utilisateur</option>
                   <option value={ACCESS_ROLES.ADMIN}>Administrateur</option>
+                  <option value={ACCESS_ROLES.PARTNER}>Partenaire (espace partenaire seul)</option>
                 </select>
                 <button
                   type="submit"
@@ -404,6 +426,13 @@ export default function AccessSettingsSection() {
                                   <Crown size={11} />
                                   Administrateur
                                 </span>
+                              ) : entry.role === ACCESS_ROLES.PARTNER ? (
+                                <span
+                                  title="Accès à l'espace partenaire uniquement (/partenaire)"
+                                  className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-700"
+                                >
+                                  Partenaire
+                                </span>
                               ) : (
                                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
                                   Utilisateur
@@ -430,7 +459,7 @@ export default function AccessSettingsSection() {
                           <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => void copyInvitation(entry.email)}
+                              onClick={() => void copyInvitation(entry.email, entry.role)}
                               title="Copier le message d'invitation"
                               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                                 copiedKey === entry.email
@@ -443,6 +472,7 @@ export default function AccessSettingsSection() {
                             </button>
                             {!fromEnvOnly && !isSelf && (
                               <>
+                                {entry.role !== ACCESS_ROLES.PARTNER && (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -459,6 +489,7 @@ export default function AccessSettingsSection() {
                                   {pendingKey === roleKey ? <Loader2 size={13} className="animate-spin" /> : <Crown size={13} />}
                                   {entry.role === ACCESS_ROLES.ADMIN ? 'Simple utilisateur' : 'Admin'}
                                 </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {

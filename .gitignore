@@ -46,6 +46,13 @@ yarn-error.log*
 /data/dgfip-vat-index.json
 /data/dgfip-vat-index.json.tmp
 
+# Partenaire MAT COM : classeurs de travail (proposition, grille, modèle
+# CONFIDENTIEL de coûts et de marges) et extraction privée du modèle. Le dépôt
+# est public : ces fichiers ne doivent JAMAIS être versionnés. Le modèle
+# confidentiel est publié dans Firestore (serveur uniquement) par
+# scripts/publish-matcom-model.mjs.
+/MATCOM/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
