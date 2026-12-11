@@ -175,9 +175,10 @@ run('lignes : volet décrit, pose en sous-ligne, remise en ligne négative', () 
   // Schéma du volet dessiné au PDF : article « volet solaire » équivalent.
   assert.deepEqual(buildPartnerVoletDrawingItem(volet), {
     sheetName: 'Volet Filaire',
-    width: 1200,
-    height: 1400,
-    options: { productId: 'volet-solaire', svgColor: '#FFFFFF' },
+    productId: 'volet-solaire',
+    widthMm: 1200,
+    heightMm: 1400,
+    svgColor: '#FFFFFF',
   });
   assert.equal(buildPartnerVoletDrawingItem(box), null);
   assert.equal(box.customImage, '/products/volets/box-domotique-gaposa-rollappx.webp');
