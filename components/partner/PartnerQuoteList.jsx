@@ -135,7 +135,8 @@ export default function PartnerQuoteList({ user, quotes, loading, error, onOpen,
                   <div className="min-w-0">
                     <p className="truncate font-bold text-slate-900">{quote.clientName || 'Client sans nom'}</p>
                     <p className="truncate text-xs text-slate-500">
-                      {[quote.quoteNumber, quote.clientCity, `${quote.voletCount} volet${quote.voletCount > 1 ? 's' : ''}`, quote.withPose ? 'avec pose' : 'fourniture seule']
+                      {[quote.quoteNumber, quote.clientCity, `${quote.voletCount} volet${quote.voletCount > 1 ? 's' : ''}`, quote.withPose ? 'avec pose' : 'fourniture seule',
+                        quote.variantCount > 1 ? (quote.status === 'signed' && quote.variantName ? `variante signée : ${quote.variantName}` : `${quote.variantCount} variantes`) : '']
                         .filter(Boolean)
                         .join(' · ')}
                       {showPartnerName && quote.partnerName ? ` · ${quote.partnerName}` : ''}

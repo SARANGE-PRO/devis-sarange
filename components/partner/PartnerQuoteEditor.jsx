@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   Eye,
+  Layers,
   EyeOff,
   Loader2,
   Mail,
@@ -24,6 +25,7 @@ import PartnerPhotos from '@/components/partner/PartnerPhotos';
 import { describePartnerFollowUp } from '@/lib/partner/partner-follow-up.mjs';
 import { buildSigningShareLinks, buildSigningShareText } from '@/lib/partner/partner-share.mjs';
 import { buildPartnerVoletDrawingItem } from '@/lib/partner/partner-volet-drawing.mjs';
+import { PARTNER_MAX_VARIANTS, partnerVariantLetter, partnerVariantName } from '@/lib/partner/partner-variants.mjs';
 import { uploadQuoteDeliveryPdf } from '@/lib/quote-delivery-upload';
 
 /**
@@ -79,6 +81,58 @@ const newVolet = () => {
   };
 };
 
+/* ── Variantes : saisie propre à chaque variante (le client est commun) ── */
+
+const snapshotFromInput = (input = {}) => {
+  const dossier = input.dossier || {};
+  return {
+    withPose: dossier.withPose === true,
+    vatRate: [5.5, 10].includes(dossier.vatRate) ? dossier.vatRate : 20,
+    discountPercent: dossier.discountPercent ? String(dossier.discountPercent) : '',
+    volets: (dossier.volets || []).map((volet) => ({
+      id: volet.id,
+      widthMm: volet.widthMm || '',
+      heightMm: volet.heightMm || '',
+      quantity: volet.quantity || 1,
+      color: volet.color || 'blanc',
+      unitPriceHt: volet.unitPriceHt || '',
+    })),
+    accessories: Object.fromEntries((dossier.accessories || []).map((entry) => [entry.id, entry.quantity])),
+    details: { volets: {}, removeOldShutters: false, note: '', ...(input.details || {}) },
+    confirmations: dossier.forcedDiscountConfirmed ? { first: true, second: true } : { first: false, second: false },
+  };
+};
+
+/** Saisie envoyée au serveur pour une variante (aucun prix n'est calculé ici). */
+const toPricingInput = (snapshot) => ({
+  dossier: {
+    withPose: snapshot.withPose,
+    vatRate: snapshot.withPose ? snapshot.vatRate : 20,
+    discountPercent: Number(String(snapshot.discountPercent).replace(',', '.')) || 0,
+    forcedDiscountConfirmed: snapshot.confirmations.first && snapshot.confirmations.second,
+    volets: snapshot.volets.map((volet) => ({
+      id: volet.id,
+      widthMm: Number(volet.widthMm) || 0,
+      heightMm: Number(volet.heightMm) || 0,
+      quantity: Number(volet.quantity) || 0,
+      color: volet.color,
+      ...(Number(String(volet.unitPriceHt).replace(',', '.')) > 0
+        ? { unitPriceHt: Number(String(volet.unitPriceHt).replace(',', '.')) }
+        : {}),
+    })),
+    accessories: Object.entries(snapshot.accessories)
+      .filter(([, quantity]) => Number(quantity) > 0)
+      .map(([id, quantity]) => ({ id, quantity: Number(quantity) })),
+  },
+  details: snapshot.details,
+});
+
+let variantSequence = 0;
+const newVariantId = () => {
+  variantSequence += 1;
+  return `var-${Date.now().toString(36).slice(-6)}${variantSequence}`;
+};
+
 const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-[#0F172A] focus:outline-none disabled:bg-slate-100';
 const labelClass = 'block text-xs font-semibold uppercase tracking-wide text-slate-500';
@@ -106,23 +160,36 @@ function Field({ label, children, className = '' }) {
 
 /** PDF du devis tel qu'enregistré (même générateur que le bureau). */
 const buildPdf = async (saved) => {
-  const { buildQuotePdfDocument, renderMenuiserieToDataURL } = await import('@/lib/pdf-generator');
+  const { buildMultiVariantQuotePdfDocument, buildQuotePdfDocument, renderMenuiserieToDataURL } = await import(
+    '@/lib/pdf-generator'
+  );
   const payload = saved.quote.payload;
   // Schéma de chaque volet, dessiné comme au bureau, pour ce PDF seulement
   // (rien n'est ajouté au devis enregistré).
-  const cartItems = payload.cartItems.map((item) => {
-    const drawingItem = item.customImage ? null : buildPartnerVoletDrawingItem(item);
-    const drawing = drawingItem ? renderMenuiserieToDataURL(drawingItem) : null;
-    return drawing?.dataUrl ? { ...item, customImage: drawing.dataUrl } : item;
-  });
-  const pdf = await buildQuotePdfDocument(payload.clientData, cartItems, payload.tvaRate, payload.quoteSettings, {
+  const withDrawings = (items = []) =>
+    items.map((item) => {
+      const drawingItem = item.customImage ? null : buildPartnerVoletDrawingItem(item);
+      const drawing = drawingItem ? renderMenuiserieToDataURL(drawingItem) : null;
+      return drawing?.dataUrl ? { ...item, customImage: drawing.dataUrl } : item;
+    });
+  const options = {
     quoteNumber: saved.quote.quoteNumber,
     issueDate: saved.quote.quoteIssuedAt,
     reference: payload.reference || '',
     cgvSnapshot: payload.cgvSnapshot || undefined,
     insurance: DEFAULT_COMPANY_INSURANCE,
-  });
+  };
+  const multi = payload.variantsMode === true && (payload.variants || []).length > 1;
+  // Variantes : PDF comparatif (envoyé au client) et PDF signable de chacune.
+  const pdf = multi
+    ? await buildMultiVariantQuotePdfDocument(
+        payload.clientData,
+        payload.variants.map((variant) => ({ ...variant, cartItems: withDrawings(variant.cartItems) })),
+        options
+      )
+    : await buildQuotePdfDocument(payload.clientData, withDrawings(payload.cartItems), payload.tvaRate, payload.quoteSettings, options);
   return {
+    variantDocuments: multi ? pdf.variantDocuments || [] : null,
     arrayBuffer: pdf.arrayBuffer,
     pdfInfo: {
       filename: pdf.filename,
@@ -169,6 +236,10 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
   const [details, setDetails] = useState({ volets: {}, removeOldShutters: false, note: '' });
   const [accessories, setAccessories] = useState({});
   const [confirmations, setConfirmations] = useState({ first: false, second: false });
+  // Variantes : la variante affichée vit dans les états ci-dessus ; les autres
+  // gardent leur saisie dans `snapshot`. Une seule variante = devis classique.
+  const [variantList, setVariantList] = useState([{ id: 'var-1', name: '', snapshot: null }]);
+  const [activeVariantId, setActiveVariantId] = useState('var-1');
 
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState('');
@@ -193,24 +264,15 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
     partnerFetch(user, `/api/partner/quotes?id=${encodeURIComponent(initialQuoteId)}`)
       .then((data) => {
         if (cancelled) return;
-        const dossier = data.input?.dossier || {};
         setClient({ ...EMPTY_CLIENT, ...(data.client || {}) });
-        setWithPose(dossier.withPose === true);
-        setVatRate([5.5, 10].includes(dossier.vatRate) ? dossier.vatRate : 20);
-        setDiscountPercent(dossier.discountPercent ? String(dossier.discountPercent) : '');
-        setVolets(
-          (dossier.volets || []).map((volet) => ({
-            id: volet.id,
-            widthMm: volet.widthMm || '',
-            heightMm: volet.heightMm || '',
-            quantity: volet.quantity || 1,
-            color: volet.color || 'blanc',
-            unitPriceHt: volet.unitPriceHt || '',
-          }))
-        );
-        setAccessories(Object.fromEntries((dossier.accessories || []).map((entry) => [entry.id, entry.quantity])));
-        setDetails({ volets: {}, removeOldShutters: false, note: '', ...(data.input?.details || {}) });
-        if (dossier.forcedDiscountConfirmed) setConfirmations({ first: true, second: true });
+        const list = Array.isArray(data.variants) && data.variants.length > 1
+          ? data.variants.map((variant) => ({ id: variant.id, name: variant.name || '', snapshot: snapshotFromInput(variant.input) }))
+          : [{ id: 'var-1', name: '', snapshot: snapshotFromInput(data.input) }];
+        // Devis signé : on ouvre la variante choisie par le client.
+        const active = list.find((variant) => variant.id === data.selectedVariantId) || list[0];
+        setVariantList(list);
+        setActiveVariantId(active.id);
+        applySnapshot(active.snapshot);
         setQuoteState(data);
       })
       .catch((loadError) => !cancelled && setError(loadError.message))
@@ -237,6 +299,17 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
     };
   }, [user]);
 
+  function applySnapshot(snapshot) {
+    setWithPose(snapshot.withPose);
+    setVatRate(snapshot.vatRate);
+    setDiscountPercent(snapshot.discountPercent);
+    setVolets(snapshot.volets.length ? snapshot.volets : [newVolet()]);
+    setAccessories(snapshot.accessories);
+    setDetails(snapshot.details);
+    setConfirmations(snapshot.confirmations);
+  }
+  const captureSnapshot = () => ({ withPose, vatRate, discountPercent, volets, accessories, details, confirmations });
+
   const locked = quoteState?.status === 'signed';
   const touch = () => {
     setDirty(true);
@@ -246,28 +319,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
 
   // ── Saisie envoyée au serveur (aucun prix n'est calculé ici) ──────────────
   const pricingInput = useMemo(
-    () => ({
-      dossier: {
-        withPose,
-        vatRate: withPose ? vatRate : 20,
-        discountPercent: Number(String(discountPercent).replace(',', '.')) || 0,
-        forcedDiscountConfirmed: confirmations.first && confirmations.second,
-        volets: volets.map((volet) => ({
-          id: volet.id,
-          widthMm: Number(volet.widthMm) || 0,
-          heightMm: Number(volet.heightMm) || 0,
-          quantity: Number(volet.quantity) || 0,
-          color: volet.color,
-          ...(Number(String(volet.unitPriceHt).replace(',', '.')) > 0
-            ? { unitPriceHt: Number(String(volet.unitPriceHt).replace(',', '.')) }
-            : {}),
-        })),
-        accessories: Object.entries(accessories)
-          .filter(([, quantity]) => Number(quantity) > 0)
-          .map(([id, quantity]) => ({ id, quantity: Number(quantity) })),
-      },
-      details,
-    }),
+    () => toPricingInput({ withPose, vatRate, discountPercent, confirmations, volets, accessories, details }),
     [withPose, vatRate, discountPercent, confirmations, volets, accessories, details]
   );
 
@@ -330,11 +382,70 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
     touch();
   };
 
+  // ── Variantes ────────────────────────────────────────────────────────────
+  const multiVariant = variantList.length > 1;
+  const activeIndex = Math.max(0, variantList.findIndex((variant) => variant.id === activeVariantId));
+  const activeName = partnerVariantName(variantList[activeIndex], activeIndex);
+
+  const switchVariant = (id) => {
+    if (id === activeVariantId) return;
+    const target = variantList.find((variant) => variant.id === id);
+    if (!target?.snapshot) return;
+    const current = captureSnapshot();
+    setVariantList((list) => list.map((variant) => (variant.id === activeVariantId ? { ...variant, snapshot: current } : variant)));
+    applySnapshot(target.snapshot);
+    setActiveVariantId(id);
+  };
+
+  /** Nouvelle variante, copie de celle affichée (pose inversée si demandé). */
+  const addVariant = ({ togglePose = false } = {}) => {
+    if (variantList.length >= PARTNER_MAX_VARIANTS) return;
+    const current = captureSnapshot();
+    const id = newVariantId();
+    const copy = { ...current, withPose: togglePose ? !current.withPose : current.withPose };
+    setVariantList((list) => [
+      ...list.map((variant) => (variant.id === activeVariantId ? { ...variant, snapshot: current } : variant)),
+      { id, name: togglePose ? (copy.withPose ? 'Avec pose' : 'Fourniture seule') : '', snapshot: copy },
+    ]);
+    applySnapshot(copy);
+    setActiveVariantId(id);
+    touch();
+  };
+
+  const renameVariant = (id, name) => {
+    setVariantList((list) => list.map((variant) => (variant.id === id ? { ...variant, name } : variant)));
+    touch();
+  };
+
+  const removeVariant = (id) => {
+    if (variantList.length < 2) return;
+    if (!window.confirm('Retirer cette variante du devis ?')) return;
+    const rest = variantList.filter((variant) => variant.id !== id);
+    if (id === activeVariantId) {
+      applySnapshot(rest[0].snapshot);
+      setActiveVariantId(rest[0].id);
+    }
+    setVariantList(rest);
+    touch();
+  };
+
   // ── Enregistrement et envoi ──────────────────────────────────────────────
+  const buildSaveInput = () =>
+    multiVariant
+      ? {
+          client,
+          variants: variantList.map((variant) => ({
+            id: variant.id,
+            name: variant.name,
+            ...(variant.id === activeVariantId ? pricingInput : toPricingInput(variant.snapshot)),
+          })),
+        }
+      : { ...pricingInput, client };
+
   const save = async () => {
     const saved = await partnerFetch(user, '/api/partner/quotes', {
       method: 'POST',
-      body: { action: 'save', quoteId, input: { ...pricingInput, client } },
+      body: { action: 'save', quoteId, input: buildSaveInput() },
     });
     setQuoteId(saved.quoteId);
     setQuoteState(saved.state);
@@ -377,12 +488,26 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
       const saved = await save();
       if (!saved.canSend) throw new Error(saved.issues?.[0]?.message || 'Ce devis ne peut pas encore être envoyé.');
       if (saved.sendIssues?.length) throw new Error(saved.sendIssues[0]);
-      const { arrayBuffer, pdfInfo } = await buildPdf(saved);
+      const { arrayBuffer, pdfInfo, variantDocuments } = await buildPdf(saved);
       const idToken = await user.getIdToken();
-      const pdfUploadId = await uploadQuoteDeliveryPdf({ idToken, arrayBuffer, endpoint: '/api/partner/upload' });
+      const upload = (buffer) => uploadQuoteDeliveryPdf({ idToken, arrayBuffer: buffer, endpoint: '/api/partner/upload' });
+      const pdfUploadId = await upload(arrayBuffer);
+      // Variantes : le PDF signable de chacune (le client signe celle qu'il choisit).
+      const variants = [];
+      for (const variant of variantDocuments || []) {
+        variants.push({
+          id: variant.id,
+          totalHT: variant.totalHT,
+          totalTTC: variant.totalTTC,
+          paymentMilestones: variant.paymentMilestones || null,
+          filename: variant.filename,
+          signatureAnchors: variant.signatureAnchors || null,
+          pdfUploadId: await upload(variant.arrayBuffer),
+        });
+      }
       const result = await partnerFetch(user, '/api/partner/send', {
         method: 'POST',
-        body: { quoteId: saved.quoteId, pdfUploadId, pdfInfo, message: sendMessage },
+        body: { quoteId: saved.quoteId, pdfUploadId, pdfInfo, message: sendMessage, ...(variants.length ? { variants } : {}) },
       });
       setQuoteState(result);
       if (mode === 'sign' && result.signingUrl) {
@@ -594,7 +719,61 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
             </div>
           ) : null}
         </Card>
+      </fieldset>
 
+      {/* ── Variantes (au choix du client à la signature) ── */}
+      {multiVariant || !locked ? (
+        <section className={`rounded-2xl border p-3 ${multiVariant ? 'border-indigo-200 bg-indigo-50/60' : 'border-dashed border-slate-300 bg-white/60'}`}>
+          {multiVariant ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Layers size={16} className="text-indigo-700" />
+                {variantList.map((variant, index) => (
+                  <button key={variant.id} type="button" onClick={() => switchVariant(variant.id)}
+                    className={`h-9 max-w-[45%] truncate rounded-lg px-3 text-sm font-semibold ${variant.id === activeVariantId ? 'bg-indigo-700 text-white' : 'border border-indigo-200 bg-white text-indigo-800'}`}>
+                    {partnerVariantName(variant, index)}
+                    {locked && quoteState?.selectedVariantId === variant.id ? ' ✓' : ''}
+                  </button>
+                ))}
+              </div>
+              {!locked ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <input className={`${inputClass} h-10 flex-1`} maxLength={60} value={variantList[activeIndex]?.name || ''}
+                    placeholder={`Nom de la variante ${partnerVariantLetter(activeIndex)} (ex. Avec pose, Anthracite…)`}
+                    onChange={(event) => renameVariant(activeVariantId, event.target.value)} />
+                  <button type="button" onClick={() => removeVariant(activeVariantId)} title="Retirer cette variante"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500">
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ) : null}
+              <p className="mt-2 text-xs text-indigo-900">
+                {locked
+                  ? 'Le client a signé la variante cochée.'
+                  : `Vous modifiez « ${activeName} ». Le client recevra un comparatif et signera la variante de son choix.`}
+              </p>
+            </>
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-slate-600">
+              <Layers size={16} className="text-slate-400" /> Proposer plusieurs options au client ?
+            </p>
+          )}
+          {!locked && variantList.length < PARTNER_MAX_VARIANTS ? (
+            <div className="mt-2 flex flex-wrap gap-2 text-sm">
+              <button type="button" onClick={() => addVariant({ togglePose: true })}
+                className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-700">
+                <Plus size={14} /> Variante {withPose ? 'sans' : 'avec'} pose
+              </button>
+              <button type="button" onClick={() => addVariant()}
+                className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-700">
+                <Copy size={14} /> Copier en nouvelle variante
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      <fieldset disabled={locked} className="space-y-4">
         {/* ── Volets ── */}
         <Card
           title="Volets roulants solaires"
@@ -814,7 +993,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
       ) : null}
 
       {/* ── Totaux ── */}
-      <Card title="Total" aside={previewLoading ? <Loader2 size={16} className="animate-spin text-slate-400" /> : null}>
+      <Card title={multiVariant ? `Total · ${activeName}` : 'Total'} aside={previewLoading ? <Loader2 size={16} className="animate-spin text-slate-400" /> : null}>
         {previewError ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{previewError}</p> : null}
         {pricing ? (
           <dl className="space-y-1 text-sm">

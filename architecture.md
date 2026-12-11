@@ -1353,6 +1353,32 @@ mensuels, transport, achat-revente.
   declare par `app/partenaire/page.js` : installee depuis l'espace
   partenaire, l'application s'ouvre sur /partenaire, pas sur le bureau.
 
+- Petits plus : dupliquer un devis, lien de signature par SMS / WhatsApp
+  (`partner-share.mjs`), « Mes commissions » (`partner-statement.mjs`,
+  par mois de signature), e-mail au partenaire a l'ouverture, la signature
+  ou le refus (`notifyPartnerOfEvent`).
+- Photos de chantier (`partner-photos-service.js`, Storage
+  `partner-dossiers/{quoteId}/` ou `partner-requests/{id}/`, jamais d'URL
+  publique : image servie par `/api/partner/photos` apres controle), cotes et
+  remarques par volet (`details.volets[id].siteNote`), suivi apres signature
+  (`partner-follow-up.mjs`, coche dans l'admin, lu par le partenaire).
+- Demandes de devis complementaire (`partner-request.mjs`,
+  `partner-request-service.js`, collection serveur `partnerRequests`, route
+  `/api/partner/requests`) : aluminium, teinte exceptionnelle, autre produit.
+  SARANGE recoit un e-mail (`sendPartnerRequestNotification`), fait le devis
+  au bureau puis le rattache par son numero dans l'admin (on garde l'id du
+  devis : le numero change a chaque modification). Signe (variante signee),
+  le HT du devis donne la commission (15 % par defaut, taux et base
+  reglables), dans « Mes commissions » et les releves.
+- Variantes (`partner-variants.mjs`, 3 au plus) : chaque variante a sa saisie
+  (volets, pose, TVA, remise) chiffree par le serveur ; le client est commun.
+  Devis `variantsMode` comme au bureau, CGV figees par variante, PDF
+  comparatif + PDF signable par variante (`buildMultiVariantQuotePdfDocument`),
+  totaux de chaque PDF recoupes avec le dossier a l'envoi. Le dossier garde
+  `variants[]` (saisie, calcul, repartition) ; la variante signee
+  (`signatureWorkflow.selectedVariantId`, `pickPartnerVariant`) fait foi pour
+  la commission, la liste et les releves.
+
 ### 17.3 ter Administration (`/partenaires-admin`)
 
 - Page a part, administrateurs seulement (`/api/partner/admin` revérifie le
@@ -1367,6 +1393,11 @@ mensuels, transport, achat-revente.
 - Hypotheses : version en vigueur, versions programmees, publication d'une
   nouvelle version avec date d'effet. Les devis enregistres gardent leur
   calcul.
+- Demandes : demandes de devis complementaire (photos, statut, devis du
+  bureau rattache par numero, taux et base de commission, note interne jamais
+  montree au partenaire, commission payee) ; les signees entrent dans les
+  releves mensuels et l'export partenaire.
+- Dossiers a variantes : montants de chaque variante, et variante signee.
 
 ### 17.4 Acces
 
@@ -1394,3 +1425,8 @@ contrat, reglement, fiche client, teinte en attente non envoyable, prix de
 teinte applique seulement aux memes cotes, devis a 5,5 %. Le test du moteur
 couvre aussi les hypotheses modifiees (bornes, parts existantes seulement) et
 l'absence de valeur `undefined` dans la saisie nettoyee.
+`tests/partner-profile.test.mjs` (profil, recherche, partage, releve, suivi),
+`tests/partner-request.test.mjs` (demandes, commission, ligne de releve),
+`tests/partner-variants.test.mjs` (saisie des variantes, variante qui fait
+foi, saisie rejouee), `tests/partner-volet-drawing.test.mjs` (schema reel du
+PDF : panneau solaire, cotes, teinte).

@@ -107,6 +107,12 @@ function DossierCard({ user, dossier, busyKey, onSpecialPrice, onTogglePaid, onF
               .filter(Boolean)
               .join(' · ')}
           </p>
+          {dossier.variants ? (
+            <p className="text-xs text-indigo-800">
+              {dossier.status === 'signed' ? `Variante signée : ${dossier.variantName} · ` : ''}
+              Variantes : {dossier.variants.map((variant) => `${variant.name} ${euro(variant.totals?.ht)} HT (partenaire ${euro(variant.partnerAmount)})`).join(' · ')}
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <span className={`h-3 w-3 rounded-full ${ok ? 'bg-emerald-500' : 'bg-red-500'}`} title={ok ? 'Seuils de marge tenus' : 'Seuils de marge non tenus'} />

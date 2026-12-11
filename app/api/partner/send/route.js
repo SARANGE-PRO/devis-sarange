@@ -9,8 +9,9 @@ export const runtime = 'nodejs';
 /**
  * Envoi d'un devis partenaire pour signature (lien par e-mail, depuis
  * l'adresse SARANGE au nom du conseiller).
- * Corps : { quoteId, pdfUploadId, pdfInfo, message? } (message : introduction
- * de l'e-mail, sinon celle du profil). Réponse : état du devis, dont
+ * Corps : { quoteId, pdfUploadId, pdfInfo, variants?, message? } (message :
+ * introduction de l'e-mail, sinon celle du profil ; variants : PDF signable de
+ * chaque variante, recoupé avec le devis enregistré). Réponse : état du devis, dont
  * `signingUrl` pour faire signer le client tout de suite sur place.
  */
 export async function POST(request) {
@@ -24,6 +25,7 @@ export async function POST(request) {
       quoteId: body?.quoteId,
       pdfUploadId: body?.pdfUploadId,
       pdfInfo: body?.pdfInfo && typeof body.pdfInfo === 'object' ? body.pdfInfo : {},
+      variants: Array.isArray(body?.variants) ? body.variants.slice(0, 4) : undefined,
       message: typeof body?.message === 'string' ? body.message : '',
     });
     return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
