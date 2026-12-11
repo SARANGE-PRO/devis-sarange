@@ -20,6 +20,7 @@ const {
   sanitizePartnerClient,
   sanitizePartnerQuoteDetails,
 } = await import('../lib/partner/partner-quote.mjs');
+const { buildPartnerVoletDrawingItem } = await import('../lib/partner/partner-volet-drawing.mjs');
 const { computeQuoteTotals } = await import('../lib/quote-totals.mjs');
 const { getPaymentPlanValidation } = await import('../lib/quote-settings.mjs');
 const { buildQuoteDraftRecord } = await import('../lib/quote-cloud.js');
@@ -166,6 +167,19 @@ run('lignes : volet décrit, pose en sous-ligne, remise en ligne négative', () 
   assert.match(volet.customDescription, /1 200 × 1 400 mm/);
   assert.match(volet.customDescription, /GAPOSA \d+ Nm/);
   assert.match(volet.customDescription, /sous linteau/);
+  // Marque dans le détail seulement ; ni taille de coffre ni reprise des cotes.
+  assert.equal(volet.productLabel, 'Volet roulant solaire – Chambre parents');
+  assert.equal(volet.customDescription.split('\n')[0].includes('GAPOSA'), false);
+  assert.match(volet.customDescription, /Coffre aluminium à pan coupé/);
+  assert.doesNotMatch(volet.customDescription, /Coffre \d|relevées|SARANGE avant/);
+  // Schéma du volet dessiné au PDF : article « volet solaire » équivalent.
+  assert.deepEqual(buildPartnerVoletDrawingItem(volet), {
+    sheetName: 'Volet Filaire',
+    width: 1200,
+    height: 1400,
+    options: { productId: 'volet-solaire', svgColor: '#FFFFFF' },
+  });
+  assert.equal(buildPartnerVoletDrawingItem(box), null);
   assert.equal(box.customImage, '/products/volets/box-domotique-gaposa-rollappx.webp');
   assert.equal(box.includePose, false);
   assert.equal(discount.productId, 'remise-commerciale');

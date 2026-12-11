@@ -17,6 +17,7 @@ import {
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
 import { DEFAULT_COMPANY_INSURANCE } from '@/lib/company-insurance.mjs';
+import { buildPartnerVoletDrawingItem } from '@/lib/partner/partner-volet-drawing.mjs';
 import { uploadQuoteDeliveryPdf } from '@/lib/quote-delivery-upload';
 
 /**
@@ -99,9 +100,16 @@ function Field({ label, children, className = '' }) {
 
 /** PDF du devis tel qu'enregistré (même générateur que le bureau). */
 const buildPdf = async (saved) => {
-  const { buildQuotePdfDocument } = await import('@/lib/pdf-generator');
+  const { buildQuotePdfDocument, renderMenuiserieToDataURL } = await import('@/lib/pdf-generator');
   const payload = saved.quote.payload;
-  const pdf = await buildQuotePdfDocument(payload.clientData, payload.cartItems, payload.tvaRate, payload.quoteSettings, {
+  // Schéma de chaque volet, dessiné comme au bureau, pour ce PDF seulement
+  // (rien n'est ajouté au devis enregistré).
+  const cartItems = payload.cartItems.map((item) => {
+    const drawingItem = item.customImage ? null : buildPartnerVoletDrawingItem(item);
+    const drawing = drawingItem ? renderMenuiserieToDataURL(drawingItem) : null;
+    return drawing?.dataUrl ? { ...item, customImage: drawing.dataUrl } : item;
+  });
+  const pdf = await buildQuotePdfDocument(payload.clientData, cartItems, payload.tvaRate, payload.quoteSettings, {
     quoteNumber: saved.quote.quoteNumber,
     issueDate: saved.quote.quoteIssuedAt,
     reference: payload.reference || '',

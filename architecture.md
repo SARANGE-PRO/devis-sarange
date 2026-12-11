@@ -1303,7 +1303,12 @@ mensuels, transport, achat-revente.
   en sous-ligne (`customPoseHt`), remise = ligne `remise-commerciale`,
   evacuation = ligne `gestion-dechets` calculee au poids comme au bureau
   (volets 12 kg/m2, hors commission). Reglement : 100 % a la commande en
-  fourniture seule, echeancier fabrication/pose avec pose.
+  fourniture seule, echeancier fabrication/pose avec pose. Designation :
+  « Volet roulant solaire » (la marque GAPOSA seulement dans le detail),
+  « Coffre aluminium a pan coupe » sans taille, aucune mention de reprise
+  des cotes. Schema du volet : dessine par le navigateur au moment du PDF
+  (`lib/partner/partner-volet-drawing.mjs` + `renderMenuiserieToDataURL`,
+  meme rendu que le volet solaire du bureau), jamais stocke dans le devis.
 - `lib/partner/partner-quote-service.js` (server-only) : le devis est ecrit
   dans `users/{ownerUid}/quotes` (compte de `resolveSiteLeadsOwnerUid`, comme
   les demandes du site) : SARANGE le voit dans « Mes devis », numerote (heure
