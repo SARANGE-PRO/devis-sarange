@@ -4,10 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
   Loader2,
   Mail,
+  MessageCircle,
+  MessageSquare,
   PenLine,
   Plus,
   Save,
@@ -17,6 +20,7 @@ import {
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
 import { DEFAULT_COMPANY_INSURANCE } from '@/lib/company-insurance.mjs';
+import { buildSigningShareLinks, buildSigningShareText } from '@/lib/partner/partner-share.mjs';
 import { buildPartnerVoletDrawingItem } from '@/lib/partner/partner-volet-drawing.mjs';
 import { uploadQuoteDeliveryPdf } from '@/lib/quote-delivery-upload';
 
@@ -132,7 +136,24 @@ const buildPdf = async (saved) => {
   };
 };
 
-export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuoteId = '', onClose }) {
+/** Lien de signature à transmettre aussi par SMS ou WhatsApp. */
+function ShareSigningLink({ signingUrl, client, quoteNumber, advisorName }) {
+  const text = buildSigningShareText({ clientFirstName: client.prenom, quoteNumber, signingUrl, advisorName });
+  const links = buildSigningShareLinks({ phone: client.telephone, text });
+  return (
+    <div className="flex flex-wrap gap-2">
+      <a href={links.sms} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700">
+        <MessageSquare size={16} /> SMS
+      </a>
+      <a href={links.whatsapp} target="_blank" rel="noopener noreferrer"
+        className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 text-sm font-semibold text-emerald-800">
+        <MessageCircle size={16} /> WhatsApp
+      </a>
+    </div>
+  );
+}
+
+export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuoteId = '', onClose, onOpenQuote }) {
   const [quoteId, setQuoteId] = useState(initialQuoteId);
   const [loadingQuote, setLoadingQuote] = useState(Boolean(initialQuoteId));
   const [quoteState, setQuoteState] = useState(null);
@@ -159,6 +180,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
   const [sendMessage, setSendMessage] = useState('');
   const [defaultSendMessage, setDefaultSendMessage] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [advisorName, setAdvisorName] = useState('');
   const [sent, setSent] = useState(null);
   const topRef = useRef(null);
 
@@ -205,6 +227,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
         const message = data.profile?.message || data.defaults?.message || '';
         setDefaultSendMessage(message);
         setSendMessage(message);
+        setAdvisorName(data.profile?.displayName || data.defaults?.displayName || '');
       })
       .catch(() => undefined);
     return () => {
@@ -373,6 +396,18 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
     }
   };
 
+  const handleDuplicate = async () => {
+    setBusy('duplicate');
+    setError('');
+    try {
+      const copy = await partnerFetch(user, '/api/partner/quotes', { method: 'POST', body: { action: 'duplicate', quoteId } });
+      onOpenQuote?.(copy.quoteId);
+    } catch (duplicateError) {
+      setError(duplicateError.message);
+      setBusy('');
+    }
+  };
+
   const handleDelete = async () => {
     setBusy('delete');
     setError('');
@@ -435,6 +470,26 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
               Retour à mes devis
             </button>
           </div>
+          {sent.signingUrl ? (
+            <div className="mt-3">
+              <p className="mb-2 text-sm">Envoyer aussi le lien par message :</p>
+              <ShareSigningLink signingUrl={sent.signingUrl} client={client} quoteNumber={sent.quoteNumber} advisorName={advisorName} />
+            </div>
+          ) : null}
+        </div>
+      ) : !dirty && quoteState?.signingUrl ? (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+          <p className="mb-2">Devis envoyé{quoteState.sentAt ? ` le ${formatDate(quoteState.sentAt)}` : ''} : renvoyer le lien de signature par message.</p>
+          <ShareSigningLink signingUrl={quoteState.signingUrl} client={client} quoteNumber={quoteState.quoteNumber} advisorName={advisorName} />
+        </div>
+      ) : null}
+
+      {quoteId && !dirty ? (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => void handleDuplicate()} disabled={Boolean(busy)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 disabled:opacity-40">
+            {busy === 'duplicate' ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />} Dupliquer ce devis
+          </button>
         </div>
       ) : null}
 

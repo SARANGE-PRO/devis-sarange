@@ -4,6 +4,7 @@ import { toRouteErrorResponse } from '@/lib/api-route-errors';
 import { verifyPartnerFromRequest } from '@/lib/firebase/admin';
 import {
   deletePartnerQuote,
+  duplicatePartnerQuote,
   getPartnerCatalog,
   getPartnerQuote,
   listPartnerQuotes,
@@ -44,7 +45,8 @@ export async function GET(request) {
  *  - save    : crée ou met à jour le devis dans « Mes devis » de SARANGE et
  *              renvoie ce qu'il faut au navigateur pour produire le PDF ;
  *  - delete  : met le devis à la corbeille du bureau (refusé s'il est signé) ;
- *  - remind  : relance le client (niveau 1, 2 ou 3).
+ *  - remind  : relance le client (niveau 1, 2 ou 3) ;
+ *  - duplicate : copie du devis (nouveau brouillon, nouveau numéro).
  */
 export async function POST(request) {
   try {
@@ -59,7 +61,9 @@ export async function POST(request) {
           ? await deletePartnerQuote({ partnerId, decodedToken, access, quoteId })
           : body?.action === 'remind'
             ? await remindPartnerQuote({ partnerId, decodedToken, access, quoteId, level: body?.level })
-            : await previewPartnerQuote({ partnerId, decodedToken, access, quoteId, input });
+            : body?.action === 'duplicate'
+              ? await duplicatePartnerQuote({ partnerId, decodedToken, access, quoteId })
+              : await previewPartnerQuote({ partnerId, decodedToken, access, quoteId, input });
     return NextResponse.json(payload, { headers: NO_STORE });
   } catch (error) {
     if (!error?.statusCode) console.error('[POST /api/partner/quotes]', error);

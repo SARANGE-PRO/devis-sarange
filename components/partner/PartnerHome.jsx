@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, LogOut, Sun, UserRound } from 'lucide-react';
+import { Loader2, LogOut, Sun, UserRound, Wallet } from 'lucide-react';
 
 import FirebaseAuthCard from '@/components/FirebaseAuthCard';
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
 import PartnerQuoteEditor from '@/components/partner/PartnerQuoteEditor';
+import PartnerCommissions from '@/components/partner/PartnerCommissions';
 import PartnerProfile from '@/components/partner/PartnerProfile';
 import PartnerQuoteList from '@/components/partner/PartnerQuoteList';
 import { partnerFetch } from '@/components/partner/partner-fetch';
@@ -55,6 +56,7 @@ function PartnerWorkspace({ user, isAdmin }) {
         catalog={catalog}
         quoteId={view.quoteId}
         onClose={backToList}
+        onOpenQuote={(quoteId) => setView({ mode: 'edit', quoteId })}
       />
     );
   }
@@ -63,9 +65,17 @@ function PartnerWorkspace({ user, isAdmin }) {
     return <PartnerProfile user={user} onClose={() => setView({ mode: 'list', quoteId: '' })} />;
   }
 
+  if (view.mode === 'commissions') {
+    return <PartnerCommissions quotes={quotes} onClose={() => setView({ mode: 'list', quoteId: '' })} />;
+  }
+
   return (
     <>
-      <div className="mb-3 flex justify-end">
+      <div className="mb-3 flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={() => setView({ mode: 'commissions', quoteId: '' })}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-800">
+          <Wallet size={15} /> Mes commissions
+        </button>
         <button type="button" onClick={() => setView({ mode: 'profile', quoteId: '' })}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600">
           <UserRound size={15} /> Mon profil et mes e-mails

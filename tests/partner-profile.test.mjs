@@ -71,4 +71,36 @@ run('relance proposée : la suivante, jamais au-delà de la troisième', () => {
   assert.equal(nextPartnerReminderLevel(7), 3);
 });
 
+const { buildSigningShareLinks, buildSigningShareText, toInternationalDigits } = await import('../lib/partner/partner-share.mjs');
+const { buildPartnerCommissionStatement } = await import('../lib/partner/partner-statement.mjs');
+
+run('partage SMS / WhatsApp : numéro international, texte encodé', () => {
+  assert.equal(toInternationalDigits('01 00 00 00 99'), '33100000099');
+  assert.equal(toInternationalDigits('+33 1 00 00 00 99'), '33100000099');
+  assert.equal(toInternationalDigits('0033 1 00 00 00 99'), '33100000099');
+  assert.equal(toInternationalDigits(''), '');
+  const text = buildSigningShareText({ clientFirstName: 'Client', quoteNumber: 'DV-1', signingUrl: 'https://exemple.test/s/1', advisorName: 'Conseiller' });
+  assert.match(text, /^Bonjour Client,/);
+  assert.match(text, /DV-1/);
+  assert.match(text, /https:\/\/exemple\.test\/s\/1/);
+  const links = buildSigningShareLinks({ phone: '01 00 00 00 99', text: 'a & b' });
+  assert.equal(links.sms, 'sms:0100000099?&body=a%20%26%20b');
+  assert.equal(links.whatsapp, 'https://wa.me/33100000099?text=a%20%26%20b');
+  assert.equal(buildSigningShareLinks({ phone: '', text: 'x' }).whatsapp, 'https://wa.me/?text=x');
+});
+
+run('relevé du partenaire : signés seulement, par mois, payé / à payer', () => {
+  const statement = buildPartnerCommissionStatement([
+    { quoteId: 'a', status: 'signed', signedAt: '2026-12-02T10:00:00Z', totalHt: 1000, partnerAmount: 150, commissionPaidAt: '2026-12-20T10:00:00Z' },
+    { quoteId: 'b', status: 'signed', signedAt: '2026-12-15T10:00:00Z', totalHt: 2000, partnerAmount: 360.5 },
+    { quoteId: 'c', status: 'signed', signedAt: '2026-11-30T10:00:00Z', totalHt: 500, partnerAmount: 75 },
+    { quoteId: 'd', status: 'sent', sentAt: '2026-12-01T10:00:00Z', totalHt: 9999, partnerAmount: 999 },
+  ]);
+  assert.deepEqual(statement.months.map((month) => month.month), ['2026-12', '2026-11']);
+  assert.deepEqual(statement.months[0].quotes.map((quote) => quote.quoteId), ['b', 'a']);
+  assert.equal(statement.months[0].paid, 150);
+  assert.equal(statement.months[0].due, 360.5);
+  assert.deepEqual(statement.totals, { signedCount: 3, totalHt: 3500, commission: 585.5, paid: 150, due: 435.5 });
+});
+
 console.log('Tous les tests du profil partenaire ont reussi.');
