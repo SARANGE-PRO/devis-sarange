@@ -6,6 +6,7 @@ import { resolveUserAccess, verifyFirebaseUserFromRequest } from '@/lib/firebase
 import {
   listAdminPartnerDossiers,
   setPartnerCommissionPaid,
+  setPartnerFollowUp,
   setPartnerSpecialPrice,
 } from '@/lib/partner/partner-admin-service';
 import { describePartnerModelForAdmin, publishPartnerHypotheses } from '@/lib/partner/partner-model-service';
@@ -48,6 +49,7 @@ export async function GET(request) {
  * Corps : { action, ... }
  *  - 'special-price'      : { quoteId, voletId, publicTtc } (teinte hors standard) ;
  *  - 'commission-paid'    : { quoteId, paid } ;
+ *  - 'follow-up'          : { quoteId, step, done } (suivi après signature) ;
  *  - 'publish-hypotheses' : { hypotheses, internalShares, effectiveFrom }.
  */
 export async function POST(request) {
@@ -68,6 +70,8 @@ export async function POST(request) {
       payload = { ok: true, quoteNumber: saved.quote.quoteNumber, canSend: saved.canSend };
     } else if (body?.action === 'commission-paid') {
       payload = await setPartnerCommissionPaid({ partnerId, quoteId: body.quoteId, paid: body.paid === true });
+    } else if (body?.action === 'follow-up') {
+      payload = await setPartnerFollowUp({ partnerId, quoteId: body.quoteId, step: body.step, done: body.done === true });
     } else if (body?.action === 'publish-hypotheses') {
       await publishPartnerHypotheses({ partnerId, input: body, publishedBy: decodedToken.email || decodedToken.uid });
       payload = { ok: true, model: await describePartnerModelForAdmin(partnerId) };

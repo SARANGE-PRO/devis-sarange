@@ -103,4 +103,16 @@ run('relevé du partenaire : signés seulement, par mois, payé / à payer', () 
   assert.deepEqual(statement.totals, { signedCount: 3, totalHt: 3500, commission: 585.5, paid: 150, due: 435.5 });
 });
 
+const { describePartnerFollowUp, isPartnerFollowUpStep } = await import('../lib/partner/partner-follow-up.mjs');
+
+run('suivi après signature : étapes dans l’ordre, étape en cours = dernière franchie', () => {
+  assert.equal(describePartnerFollowUp({}).current, null);
+  const followUp = describePartnerFollowUp({ deposit: '2026-12-12T09:00:00.000Z', measure: '2026-12-15T09:00:00.000Z', pirate: 'x' });
+  assert.deepEqual(followUp.steps.map((step) => step.id), ['deposit', 'measure', 'production', 'delivered']);
+  assert.equal(followUp.current.id, 'measure');
+  assert.equal(followUp.steps[2].doneAt, null);
+  assert.ok(isPartnerFollowUpStep('delivered'));
+  assert.ok(!isPartnerFollowUpStep('pirate'));
+});
+
 console.log('Tous les tests du profil partenaire ont reussi.');

@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Loader2, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Camera, Download, Loader2, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 
 import FirebaseAuthCard from '@/components/FirebaseAuthCard';
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
+import PartnerPhotos from '@/components/partner/PartnerPhotos';
 import { euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
+import { PARTNER_FOLLOW_UP_STEPS } from '@/lib/partner/partner-follow-up.mjs';
 
 /**
  * Espace d'administration des partenaires (lien à part, administrateurs
@@ -87,7 +89,8 @@ function SpecialColorForm({ color, onSave, busy }) {
   );
 }
 
-function DossierCard({ dossier, busyKey, onSpecialPrice, onTogglePaid }) {
+function DossierCard({ user, dossier, busyKey, onSpecialPrice, onTogglePaid, onFollowUp }) {
+  const [showPhotos, setShowPhotos] = useState(false);
   const status = getPartnerStatus(dossier.status);
   const internal = dossier.internal;
   const sarange = internal?.sarange;
@@ -143,6 +146,40 @@ function DossierCard({ dossier, busyKey, onSpecialPrice, onTogglePaid }) {
       ) : null}
 
       {dossier.note ? <p className="mt-3 rounded-lg bg-slate-50 p-2 text-sm text-slate-700">Note du partenaire : {dossier.note}</p> : null}
+      {dossier.siteNotes?.length ? (
+        <ul className="mt-2 space-y-1 rounded-lg bg-slate-50 p-2 text-sm text-slate-700">
+          {dossier.siteNotes.map((entry) => (
+            <li key={entry.voletId}><strong>{entry.room || 'Volet'}</strong> : {entry.note}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      {dossier.photoCount ? (
+        <div className="mt-3">
+          {showPhotos ? (
+            <PartnerPhotos user={user} quoteId={dossier.quoteId} readOnly title="Photos du chantier" />
+          ) : (
+            <button type="button" onClick={() => setShowPhotos(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-600">
+              <Camera size={14} /> Voir les {dossier.photoCount} photo{dossier.photoCount > 1 ? 's' : ''} du chantier
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {dossier.status === 'signed' ? (
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-slate-100 p-2 text-sm text-slate-700">
+          <span className="w-full text-xs font-semibold uppercase tracking-wide text-slate-500">Suivi (visible par le partenaire)</span>
+          {PARTNER_FOLLOW_UP_STEPS.map((step) => (
+            <label key={step.id} className="flex items-center gap-2">
+              <input type="checkbox" className="h-4 w-4" checked={Boolean(dossier.followUp?.[step.id])}
+                disabled={busyKey === `follow:${dossier.quoteId}`}
+                onChange={(event) => onFollowUp(dossier, step.id, event.target.checked)} />
+              {step.label}{dossier.followUp?.[step.id] ? ` (${formatDate(dossier.followUp[step.id])})` : ''}
+            </label>
+          ))}
+        </div>
+      ) : null}
 
       {dossier.status === 'signed' ? (
         <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
@@ -409,7 +446,10 @@ export default function PartnerAdmin() {
             {shown.length === 0 ? <p className="rounded-2xl bg-white p-6 text-sm text-slate-500 shadow-sm">Aucun dossier.</p> : null}
             <ul className="space-y-3">
               {shown.map((dossier) => (
-                <DossierCard key={dossier.quoteId} dossier={dossier} busyKey={busyKey}
+                <DossierCard key={dossier.quoteId} user={user} dossier={dossier} busyKey={busyKey}
+                  onFollowUp={(target, step, done) =>
+                    void post(`follow:${target.quoteId}`, { action: 'follow-up', quoteId: target.quoteId, step, done },
+                      done ? 'Étape de suivi enregistrée : le partenaire la voit.' : 'Étape de suivi retirée.')}
                   onSpecialPrice={(target, color, value) =>
                     void post(`${target.quoteId}:${color.voletId}`,
                       { action: 'special-price', quoteId: target.quoteId, voletId: color.voletId, publicTtc: num(value) || 0 },

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { BellRing, FileText, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react';
 
 import { euro, formatDate, getPartnerStatus, partnerFetch } from '@/components/partner/partner-fetch';
+import { describePartnerFollowUp } from '@/lib/partner/partner-follow-up.mjs';
 import {
   PARTNER_REMINDER_LEVELS,
   matchesPartnerQuoteSearch,
@@ -151,6 +152,11 @@ export default function PartnerQuoteList({ user, quotes, loading, error, onOpen,
                         : `Modifié le ${formatDate(quote.updatedAt)}`}
                     {quote.lastReminderAt && quote.status !== 'signed' ? (
                       <span className="block text-xs">Relancé le {formatDate(quote.lastReminderAt)}</span>
+                    ) : null}
+                    {quote.status === 'signed' && describePartnerFollowUp(quote.followUp).current ? (
+                      <span className="block text-xs font-semibold text-emerald-700">
+                        {describePartnerFollowUp(quote.followUp).current.label} · {formatDate(describePartnerFollowUp(quote.followUp).current.doneAt)}
+                      </span>
                     ) : null}
                   </div>
                   <div className="text-right">

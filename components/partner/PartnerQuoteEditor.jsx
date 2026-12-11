@@ -20,6 +20,8 @@ import {
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
 import { DEFAULT_COMPANY_INSURANCE } from '@/lib/company-insurance.mjs';
+import PartnerPhotos from '@/components/partner/PartnerPhotos';
+import { describePartnerFollowUp } from '@/lib/partner/partner-follow-up.mjs';
 import { buildSigningShareLinks, buildSigningShareText } from '@/lib/partner/partner-share.mjs';
 import { buildPartnerVoletDrawingItem } from '@/lib/partner/partner-volet-drawing.mjs';
 import { uploadQuoteDeliveryPdf } from '@/lib/quote-delivery-upload';
@@ -649,6 +651,12 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
                         placeholder={line && !line.error ? String(line.publicUnitHt) : 'Prix grille'}
                         value={volet.unitPriceHt} onChange={(event) => updateVolet(volet.id, 'unitPriceHt', event.target.value)} />
                     </Field>
+                    {!clientScreen ? (
+                      <Field label="Cotes et remarques pour SARANGE (hors devis)" className="col-span-3">
+                        <input className={inputClass} maxLength={400} placeholder="ex. linteau 15 cm, coffre existant à déposer, 2e étage"
+                          value={detail.siteNote || ''} onChange={(event) => updateDetail(volet.id, 'siteNote', event.target.value)} />
+                      </Field>
+                    ) : null}
                   </div>
                   {line ? (
                     line.error ? (
@@ -657,7 +665,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
                       </p>
                     ) : (
                       <p className="mt-2 text-xs text-slate-500">
-                        {clientScreen ? '' : `Grille ${line.gridWidth} × ${line.gridHeight} · `}coffre {line.coffreMm} mm · moteur {line.motorNm} Nm ·{' '}
+                        {clientScreen ? '' : `Grille ${line.gridWidth} × ${line.gridHeight} · coffre ${line.coffreMm} mm · `}moteur {line.motorNm} Nm ·{' '}
                         <strong className="text-slate-800">{euro(line.unitHt)} HT</strong>
                         {line.quantity > 1 ? ` × ${line.quantity} = ${euro(line.totalHt)} HT` : ''}
                         {line.pricePending ? ' · prix à confirmer par SARANGE' : ''}
@@ -780,6 +788,30 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
           </Card>
         ) : null}
       </fieldset>
+
+      {/* Photos : possibles aussi après signature (hors du formulaire verrouillé). */}
+      {!clientScreen ? (
+        <Card title="Photos du chantier">
+          <PartnerPhotos user={user} quoteId={quoteId} title="" />
+        </Card>
+      ) : null}
+
+      {locked ? (
+        <Card title="Suivi du chantier">
+          <ol className="space-y-2">
+            {describePartnerFollowUp(quoteState?.followUp).steps.map((step) => (
+              <li key={step.id} className="flex items-center gap-3 text-sm">
+                <span className={`flex h-6 w-6 items-center justify-center rounded-full ${step.doneAt ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-400'}`}>
+                  <CheckCircle2 size={14} />
+                </span>
+                <span className={step.doneAt ? 'font-semibold text-slate-900' : 'text-slate-500'}>{step.label}</span>
+                {step.doneAt ? <span className="ml-auto text-xs text-slate-500">{formatDate(step.doneAt)}</span> : null}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-2 text-xs text-slate-500">Mis à jour par SARANGE.</p>
+        </Card>
+      ) : null}
 
       {/* ── Totaux ── */}
       <Card title="Total" aside={previewLoading ? <Loader2 size={16} className="animate-spin text-slate-400" /> : null}>
