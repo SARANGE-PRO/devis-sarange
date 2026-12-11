@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, LogOut, Sun, UserRound, Wallet } from 'lucide-react';
+import { FilePlus2, Loader2, LogOut, Sun, UserRound, Wallet } from 'lucide-react';
 
 import FirebaseAuthCard from '@/components/FirebaseAuthCard';
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
@@ -9,6 +9,7 @@ import PartnerQuoteEditor from '@/components/partner/PartnerQuoteEditor';
 import PartnerCommissions from '@/components/partner/PartnerCommissions';
 import PartnerProfile from '@/components/partner/PartnerProfile';
 import PartnerQuoteList from '@/components/partner/PartnerQuoteList';
+import PartnerRequests from '@/components/partner/PartnerRequests';
 import { partnerFetch } from '@/components/partner/partner-fetch';
 
 /**
@@ -23,6 +24,20 @@ function PartnerWorkspace({ user, isAdmin }) {
   const [catalog, setCatalog] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [requests, setRequests] = useState([]);
+  const [requestsState, setRequestsState] = useState({ loading: true, error: '' });
+
+  // Demandes de devis complémentaire : chargées à part, sans bloquer la liste.
+  const refreshRequests = useCallback(async () => {
+    setRequestsState((current) => ({ ...current, loading: true }));
+    try {
+      const data = await partnerFetch(user, '/api/partner/requests');
+      setRequests(data.requests || []);
+      setRequestsState({ loading: false, error: '' });
+    } catch (loadError) {
+      setRequestsState({ loading: false, error: loadError.message });
+    }
+  }, [user]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -41,7 +56,8 @@ function PartnerWorkspace({ user, isAdmin }) {
   useEffect(() => {
     // Chargement initial de la liste (appel réseau, état mis à jour à la réponse).
     void refresh();
-  }, [refresh]);
+    void refreshRequests();
+  }, [refresh, refreshRequests]);
 
   const backToList = () => {
     setView({ mode: 'list', quoteId: '' });
@@ -66,7 +82,14 @@ function PartnerWorkspace({ user, isAdmin }) {
   }
 
   if (view.mode === 'commissions') {
-    return <PartnerCommissions quotes={quotes} onClose={() => setView({ mode: 'list', quoteId: '' })} />;
+    return <PartnerCommissions quotes={quotes} requests={requests} onClose={() => setView({ mode: 'list', quoteId: '' })} />;
+  }
+
+  if (view.mode === 'requests') {
+    return (
+      <PartnerRequests user={user} requests={requests} loading={requestsState.loading} error={requestsState.error}
+        onRefresh={() => void refreshRequests()} onClose={() => setView({ mode: 'list', quoteId: '' })} />
+    );
   }
 
   return (
@@ -91,6 +114,17 @@ function PartnerWorkspace({ user, isAdmin }) {
       onNew={() => setView({ mode: 'edit', quoteId: '' })}
       onOpen={(quoteId) => setView({ mode: 'edit', quoteId })}
       />
+      {/* Entrée discrète : les volets solaires restent au premier plan. */}
+      <button type="button" onClick={() => setView({ mode: 'requests', quoteId: '' })}
+        className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white/60 p-4 text-left text-sm text-slate-600">
+        <FilePlus2 size={18} className="shrink-0 text-slate-400" />
+        <span className="min-w-0">
+          <span className="block font-semibold text-slate-700">
+            Demandes à SARANGE{requests.length ? ` (${requests.length})` : ''}
+          </span>
+          <span className="block text-xs text-slate-500">Aluminium, teinte exceptionnelle, autre produit : SARANGE fait le devis.</span>
+        </span>
+      </button>
     </>
   );
 }

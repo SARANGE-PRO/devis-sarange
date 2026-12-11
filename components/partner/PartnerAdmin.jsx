@@ -8,6 +8,7 @@ import { useFirebaseAuth } from '@/components/FirebaseProvider';
 import PartnerPhotos from '@/components/partner/PartnerPhotos';
 import { euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
 import { PARTNER_FOLLOW_UP_STEPS } from '@/lib/partner/partner-follow-up.mjs';
+import { PARTNER_REQUEST_STATUSES, getPartnerRequestStatus } from '@/lib/partner/partner-request.mjs';
 
 /**
  * Espace d'administration des partenaires (lien à part, administrateurs
@@ -192,11 +193,116 @@ function DossierCard({ user, dossier, busyKey, onSpecialPrice, onTogglePaid, onF
   );
 }
 
-function Statements({ dossiers }) {
+/** Demande de devis complémentaire : chiffrée au bureau puis rattachée par son numéro. */
+function RequestAdminCard({ user, request, busy, onSave }) {
+  const [form, setForm] = useState(() => ({
+    status: request.status === 'signed' ? 'quoted' : request.status,
+    linkQuoteNumber: request.linkedQuoteNumber || '',
+    rate: toPercentInput(request.commission?.rate),
+    baseHt: request.commissionBaseOverridden ? String(request.commission?.baseHt ?? '') : '',
+    adminNote: request.adminNote || '',
+  }));
+  const [open, setOpen] = useState(request.status === 'new');
+  const status = getPartnerRequestStatus(request.status);
+  const client = request.client || {};
+
+  const save = () => {
+    const changes = {
+      adminNote: form.adminNote,
+      commissionRate: fromPercentInput(form.rate),
+      commissionBaseHt: form.baseHt.trim() === '' ? null : num(form.baseHt),
+    };
+    if (request.status !== 'signed') changes.status = form.status;
+    if (form.linkQuoteNumber.trim() !== (request.linkedQuoteNumber || '')) changes.linkQuoteNumber = form.linkQuoteNumber.trim();
+    onSave(request, changes);
+  };
+
+  return (
+    <li className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-start justify-between gap-2 p-4 text-left">
+        <div className="min-w-0">
+          <p className="font-bold text-slate-900">{request.clientName || 'Client'} · {request.product}</p>
+          <p className="text-xs text-slate-500">
+            {request.partnerName} · demandé le {formatDate(request.createdAt)}
+            {request.linkedQuoteNumber ? ` · devis ${request.linkedQuoteNumber}` : ''}
+            {request.photoCount ? ` · ${request.photoCount} photo${request.photoCount > 1 ? 's' : ''}` : ''}
+          </p>
+        </div>
+        <div className="text-right">
+          <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>{status.label}</span>
+          <p className="mt-1 text-xs text-slate-600">
+            {euro(request.commission?.baseHt)} HT · partenaire {euro(request.commission?.amount)} ({percent((request.commission?.rate || 0) * 100)})
+          </p>
+        </div>
+      </button>
+      {open ? (
+        <div className="space-y-4 border-t border-slate-100 p-4 text-sm">
+          <div className="grid gap-1 text-slate-700 sm:grid-cols-2">
+            <p>{[client.telephone, client.email].filter(Boolean).join(' · ')}</p>
+            <p>{[client.adresse, client.ville].filter(Boolean).join(', ')}</p>
+            <p>{request.withPose ? 'Avec pose' : 'Fourniture seule'}</p>
+          </div>
+          <p className="whitespace-pre-line rounded-xl bg-slate-50 p-3 text-slate-800">{request.description}</p>
+          <PartnerPhotos user={user} kind="request" quoteId={request.requestId} readOnly title="Photos du partenaire" />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-slate-600">Devis du bureau rattaché (numéro, vide = aucun)</span>
+              <input className={inputClass} value={form.linkQuoteNumber} placeholder="ex. D-2026-…"
+                onChange={(event) => setForm({ ...form, linkQuoteNumber: event.target.value })} />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-slate-600">Statut</span>
+              <select className={inputClass} value={form.status} disabled={request.status === 'signed'}
+                onChange={(event) => setForm({ ...form, status: event.target.value })}>
+                {Object.entries(PARTNER_REQUEST_STATUSES).filter(([id]) => id !== 'signed').map(([id, entry]) => (
+                  <option key={id} value={id}>{entry.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-slate-600">Commission partenaire (%)</span>
+              <input className={inputClass} inputMode="decimal" value={form.rate} onChange={(event) => setForm({ ...form, rate: event.target.value })} />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-slate-600">Base HT de la commission (vide = HT du devis)</span>
+              <input className={inputClass} inputMode="decimal" value={form.baseHt} onChange={(event) => setForm({ ...form, baseHt: event.target.value })} />
+            </label>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-600">Note interne (jamais montrée au partenaire)</span>
+            <textarea className={`${inputClass} min-h-20`} value={form.adminNote} maxLength={1000}
+              onChange={(event) => setForm({ ...form, adminNote: event.target.value })} />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={save} disabled={busy}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-2 font-semibold text-white disabled:opacity-50">
+              {busy ? <Loader2 size={14} className="animate-spin" /> : null} Enregistrer
+            </button>
+            {request.status === 'signed' ? (
+              <label className="inline-flex items-center gap-2 text-slate-700">
+                <input type="checkbox" checked={Boolean(request.commissionPaidAt)} disabled={busy}
+                  onChange={(event) => onSave(request, { commissionPaid: event.target.checked })} />
+                Commission payée{request.commissionPaidAt ? ` le ${formatDate(request.commissionPaidAt)}` : ''}
+              </label>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+function Statements({ dossiers, requests = [] }) {
   const signed = dossiers.filter((dossier) => dossier.status === 'signed' && dossier.signedAt);
-  const months = [...new Set(signed.map((dossier) => monthKey(dossier.signedAt)))].sort().reverse();
+  const signedRequests = requests.filter((request) => request.status === 'signed' && request.signedAt);
+  const months = [...new Set([...signed, ...signedRequests].map((entry) => monthKey(entry.signedAt)))].sort().reverse();
   const [month, setMonth] = useState(months[0] || '');
   const selected = signed.filter((dossier) => monthKey(dossier.signedAt) === month);
+  const selectedRequests = signedRequests.filter((request) => monthKey(request.signedAt) === month);
+  const requestTotals = {
+    ht: selectedRequests.reduce((total, request) => total + (Number(request.commission?.baseHt) || 0), 0),
+    partner: selectedRequests.reduce((total, request) => total + (Number(request.commission?.amount) || 0), 0),
+  };
   const shareLabels = [...new Map(selected.flatMap((d) => d.internal?.shares || []).map((s) => [s.id, s.label])).entries()];
   const sum = (pick) => selected.reduce((total, dossier) => total + (Number(pick(dossier)) || 0), 0);
   const totals = {
@@ -237,7 +343,11 @@ function Statements({ dossiers }) {
         csvText(formatDate(d.signedAt)), csvText(d.quoteNumber), csvText(d.clientName), csvText(d.withPose ? 'oui' : 'non'),
         csvNumber(d.totals?.ht), csvNumber(d.partner?.amount), csvText(d.commissionPaidAt ? formatDate(d.commissionPaidAt) : ''),
       ]),
-      [csvText('Total'), '', '', '', csvNumber(totals.ht), csvNumber(totals.partner), ''],
+      ...selectedRequests.map((r) => [
+        csvText(formatDate(r.signedAt)), csvText(r.linkedQuoteNumber), csvText(r.clientName), csvText(`complémentaire : ${r.product}`),
+        csvNumber(r.commission?.baseHt), csvNumber(r.commission?.amount), csvText(r.commissionPaidAt ? formatDate(r.commissionPaidAt) : ''),
+      ]),
+      [csvText('Total'), '', '', '', csvNumber(totals.ht + requestTotals.ht), csvNumber(totals.partner + requestTotals.partner), ''],
     ]);
 
   return (
@@ -272,6 +382,21 @@ function Statements({ dossiers }) {
           </li>
         ))}
       </ul>
+      {selectedRequests.length ? (
+        <div className="space-y-2">
+          <p className="text-sm font-bold text-slate-800">
+            Devis complémentaires SARANGE · {euro(requestTotals.ht)} HT · commissions {euro(requestTotals.partner)}
+          </p>
+          <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm">
+            {selectedRequests.map((r) => (
+              <li key={r.requestId} className="flex flex-wrap justify-between gap-2 p-3 text-sm">
+                <span>{formatDate(r.signedAt)} · {r.linkedQuoteNumber} · {r.clientName} · {r.product}</span>
+                <span className="font-semibold">{euro(r.commission?.baseHt)} HT · partenaire {euro(r.commission?.amount)}{r.commissionPaidAt ? ' (payée)' : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -404,6 +529,8 @@ export default function PartnerAdmin() {
           : ['sent', 'viewed'].includes(dossier.status)
   );
   const pendingColors = dossiers.filter((dossier) => dossier.specialColors?.some((color) => color.pending)).length;
+  const requests = useMemo(() => data?.requests || [], [data]);
+  const newRequests = requests.filter((request) => request.status === 'new').length;
 
   if (initializing) return null;
 
@@ -420,7 +547,8 @@ export default function PartnerAdmin() {
     content = (
       <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
         <div className="flex flex-wrap items-center gap-2">
-          {[['dossiers', 'Dossiers'], ['releves', 'Relevés mensuels'], ['hypotheses', 'Hypothèses']].map(([id, label]) => (
+          {[['dossiers', 'Dossiers'], ['demandes', `Demandes${newRequests ? ` (${newRequests} nouvelle${newRequests > 1 ? 's' : ''})` : ''}`],
+            ['releves', 'Relevés mensuels'], ['hypotheses', 'Hypothèses']].map(([id, label]) => (
             <button key={id} type="button" onClick={() => setTab(id)}
               className={`rounded-lg px-3 py-2 text-sm font-semibold ${tab === id ? 'bg-[#0F172A] text-white' : 'border border-slate-200 bg-white text-slate-600'}`}>
               {label}
@@ -461,8 +589,22 @@ export default function PartnerAdmin() {
               ))}
             </ul>
           </>
+        ) : tab === 'demandes' ? (
+          requests.length ? (
+            <ul className="space-y-3">
+              {requests.map((request) => (
+                <RequestAdminCard key={`${request.requestId}:${request.updatedAt || ''}`} user={user} request={request}
+                  busy={busyKey === `request:${request.requestId}`}
+                  onSave={(target, changes) =>
+                    void post(`request:${target.requestId}`, { action: 'request-update', requestId: target.requestId, changes }, 'Demande enregistrée.')}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-2xl bg-white p-6 text-sm text-slate-500 shadow-sm">Aucune demande de devis complémentaire.</p>
+          )
         ) : tab === 'releves' ? (
-          <Statements dossiers={dossiers} />
+          <Statements dossiers={dossiers} requests={requests} />
         ) : (
           <Hypotheses key={data.model?.active?.version || 'none'} model={data.model} busy={busyKey === 'hypotheses'}
             onPublish={(body) => {

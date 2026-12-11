@@ -3,6 +3,7 @@
 import { ArrowLeft } from 'lucide-react';
 
 import { euro, formatDate } from '@/components/partner/partner-fetch';
+import { partnerRequestToStatementEntry } from '@/lib/partner/partner-request.mjs';
 import { buildPartnerCommissionStatement } from '@/lib/partner/partner-statement.mjs';
 
 const monthLabel = (key) => {
@@ -20,9 +21,15 @@ function Figure({ label, value, tone = 'text-slate-900' }) {
   );
 }
 
-/** « Mes commissions » : devis signés par mois, commission, payée ou à payer. */
-export default function PartnerCommissions({ quotes, onClose }) {
-  const { months, totals } = buildPartnerCommissionStatement(quotes);
+/**
+ * « Mes commissions » : devis signés par mois, commission, payée ou à payer ;
+ * les devis complémentaires SARANGE signés y figurent aussi.
+ */
+export default function PartnerCommissions({ quotes, requests = [], onClose }) {
+  const { months, totals } = buildPartnerCommissionStatement([
+    ...quotes,
+    ...requests.map(partnerRequestToStatementEntry),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -60,6 +67,7 @@ export default function PartnerCommissions({ quotes, onClose }) {
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-slate-900">{quote.clientName || 'Client'}</p>
                   <p className="text-xs text-slate-500">
+                    {quote.complementary ? `Devis complémentaire SARANGE${quote.product ? ` (${quote.product})` : ''} · ` : ''}
                     {quote.quoteNumber} · signé le {formatDate(quote.signedAt)} · {euro(quote.totalHt)} HT
                   </p>
                 </div>

@@ -10,6 +10,7 @@ import {
   setPartnerSpecialPrice,
 } from '@/lib/partner/partner-admin-service';
 import { describePartnerModelForAdmin, publishPartnerHypotheses } from '@/lib/partner/partner-model-service';
+import { listPartnerRequests, updatePartnerRequestAsAdmin } from '@/lib/partner/partner-request-service';
 
 export const runtime = 'nodejs';
 
@@ -32,13 +33,14 @@ const requireAdmin = async (request) => {
  */
 export async function GET(request) {
   try {
-    await requireAdmin(request);
+    const { decodedToken, access } = await requireAdmin(request);
     const partnerId = DEFAULT_PARTNER_ID;
-    const [dossiers, model] = await Promise.all([
+    const [dossiers, model, requests] = await Promise.all([
       listAdminPartnerDossiers({ partnerId }),
       describePartnerModelForAdmin(partnerId),
+      listPartnerRequests({ partnerId, decodedToken, access, forAdmin: true }),
     ]);
-    return NextResponse.json({ partnerId, dossiers, model }, { headers: NO_STORE });
+    return NextResponse.json({ partnerId, dossiers, model, requests }, { headers: NO_STORE });
   } catch (error) {
     if (!error?.statusCode) console.error('[GET /api/partner/admin]', error);
     return toRouteErrorResponse(error, "Lecture de l'espace partenaires impossible.");
@@ -50,7 +52,9 @@ export async function GET(request) {
  *  - 'special-price'      : { quoteId, voletId, publicTtc } (teinte hors standard) ;
  *  - 'commission-paid'    : { quoteId, paid } ;
  *  - 'follow-up'          : { quoteId, step, done } (suivi après signature) ;
- *  - 'publish-hypotheses' : { hypotheses, internalShares, effectiveFrom }.
+ *  - 'publish-hypotheses' : { hypotheses, internalShares, effectiveFrom } ;
+ *  - 'request-update'     : { requestId, changes } (demande de devis complémentaire :
+ *    status, adminNote, commissionRate, commissionBaseHt, commissionPaid, linkQuoteNumber).
  */
 export async function POST(request) {
   try {
@@ -72,6 +76,14 @@ export async function POST(request) {
       payload = await setPartnerCommissionPaid({ partnerId, quoteId: body.quoteId, paid: body.paid === true });
     } else if (body?.action === 'follow-up') {
       payload = await setPartnerFollowUp({ partnerId, quoteId: body.quoteId, step: body.step, done: body.done === true });
+    } else if (body?.action === 'request-update') {
+      payload = await updatePartnerRequestAsAdmin({
+        partnerId,
+        decodedToken,
+        access,
+        requestId: body.requestId,
+        changes: body.changes && typeof body.changes === 'object' ? body.changes : {},
+      });
     } else if (body?.action === 'publish-hypotheses') {
       await publishPartnerHypotheses({ partnerId, input: body, publishedBy: decodedToken.email || decodedToken.uid });
       payload = { ok: true, model: await describePartnerModelForAdmin(partnerId) };

@@ -24,7 +24,7 @@ const compressImage = async (file) => {
 };
 
 /** Image protégée : chargée avec le jeton du compte, affichée en blob. */
-function ProtectedImage({ user, quoteId, photoId, className, onClick }) {
+function ProtectedImage({ user, quoteId, kind, photoId, className, onClick }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let url = '';
@@ -33,7 +33,7 @@ function ProtectedImage({ user, quoteId, photoId, className, onClick }) {
       try {
         const token = await user.getIdToken();
         const response = await fetch(
-          `/api/partner/photos?quoteId=${encodeURIComponent(quoteId)}&photoId=${encodeURIComponent(photoId)}`,
+          `/api/partner/photos?kind=${kind}&quoteId=${encodeURIComponent(quoteId)}&photoId=${encodeURIComponent(photoId)}`,
           { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
         );
         if (!response.ok) return;
@@ -47,7 +47,7 @@ function ProtectedImage({ user, quoteId, photoId, className, onClick }) {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [user, quoteId, photoId]);
+  }, [user, quoteId, kind, photoId]);
   if (!src) return <div className={`${className} animate-pulse bg-slate-200`} />;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- image privée (blob), pas d'optimisation possible
@@ -55,7 +55,8 @@ function ProtectedImage({ user, quoteId, photoId, className, onClick }) {
   );
 }
 
-export default function PartnerPhotos({ user, quoteId, readOnly = false, title = 'Photos du chantier' }) {
+/** `kind="request"` : photos d'une demande de devis complémentaire (`quoteId` = son identifiant). */
+export default function PartnerPhotos({ user, quoteId, kind = 'quote', readOnly = false, title = 'Photos du chantier' }) {
   const [photos, setPhotos] = useState([]);
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState('');
@@ -65,12 +66,12 @@ export default function PartnerPhotos({ user, quoteId, readOnly = false, title =
   const load = useCallback(async () => {
     if (!quoteId) return;
     try {
-      const data = await partnerFetch(user, `/api/partner/photos?quoteId=${encodeURIComponent(quoteId)}`);
+      const data = await partnerFetch(user, `/api/partner/photos?kind=${kind}&quoteId=${encodeURIComponent(quoteId)}`);
       setPhotos(data.photos || []);
     } catch (loadError) {
       setError(loadError.message);
     }
-  }, [user, quoteId]);
+  }, [user, quoteId, kind]);
 
   useEffect(() => {
     void load();
@@ -82,7 +83,7 @@ export default function PartnerPhotos({ user, quoteId, readOnly = false, title =
       setBusy(`Envoi ${index + 1}/${files.length}…`);
       try {
         const dataBase64 = await compressImage(file);
-        await partnerFetch(user, '/api/partner/photos', { method: 'POST', body: { action: 'add', quoteId, dataBase64, caption } });
+        await partnerFetch(user, '/api/partner/photos', { method: 'POST', body: { action: 'add', kind, quoteId, dataBase64, caption } });
       } catch (uploadError) {
         setError(uploadError.message);
         break;
@@ -97,7 +98,7 @@ export default function PartnerPhotos({ user, quoteId, readOnly = false, title =
     if (!window.confirm('Supprimer cette photo ?')) return;
     setBusy('Suppression…');
     try {
-      await partnerFetch(user, '/api/partner/photos', { method: 'POST', body: { action: 'delete', quoteId, photoId } });
+      await partnerFetch(user, '/api/partner/photos', { method: 'POST', body: { action: 'delete', kind, quoteId, photoId } });
       await load();
     } catch (deleteError) {
       setError(deleteError.message);
@@ -119,7 +120,7 @@ export default function PartnerPhotos({ user, quoteId, readOnly = false, title =
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
           {photos.map((photo) => (
             <figure key={photo.id} className="relative">
-              <ProtectedImage user={user} quoteId={quoteId} photoId={photo.id} onClick={() => setZoom(photo.id)}
+              <ProtectedImage user={user} quoteId={quoteId} kind={kind} photoId={photo.id} onClick={() => setZoom(photo.id)}
                 className="aspect-square w-full cursor-zoom-in rounded-lg object-cover" />
               {photo.caption ? <figcaption className="mt-0.5 truncate text-[11px] text-slate-500">{photo.caption}</figcaption> : null}
               {!readOnly ? (
@@ -153,7 +154,7 @@ export default function PartnerPhotos({ user, quoteId, readOnly = false, title =
       {zoom ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4" onClick={() => setZoom('')}>
           <button type="button" className="absolute right-4 top-4 text-white" title="Fermer"><X size={28} /></button>
-          <ProtectedImage user={user} quoteId={quoteId} photoId={zoom} className="max-h-full max-w-full rounded-lg object-contain" />
+          <ProtectedImage user={user} quoteId={quoteId} kind={kind} photoId={zoom} className="max-h-full max-w-full rounded-lg object-contain" />
         </div>
       ) : null}
     </div>
