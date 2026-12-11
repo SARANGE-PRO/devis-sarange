@@ -42,3 +42,12 @@ export const PARTNER_STATUS = Object.freeze({
 });
 
 export const getPartnerStatus = (status) => PARTNER_STATUS[status] || PARTNER_STATUS.draft;
+
+/** « 3 volets solaires · 2 autres produits » : contenu d'un devis en bref. */
+export const describeQuoteContent = ({ voletCount = 0, productCount = 0 } = {}) =>
+  [
+    voletCount ? `${voletCount} volet${voletCount > 1 ? 's' : ''} solaire${voletCount > 1 ? 's' : ''}` : '',
+    productCount ? `${productCount} ${productCount > 1 ? 'autres produits' : 'autre produit'}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');

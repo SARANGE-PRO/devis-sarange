@@ -6,7 +6,7 @@ import { Camera, Download, Loader2, LogOut, RefreshCw, ShieldCheck } from 'lucid
 import FirebaseAuthCard from '@/components/FirebaseAuthCard';
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
 import PartnerPhotos from '@/components/partner/PartnerPhotos';
-import { euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
+import { describeQuoteContent, euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
 import { PARTNER_FOLLOW_UP_STEPS } from '@/lib/partner/partner-follow-up.mjs';
 import { PARTNER_REQUEST_STATUSES, getPartnerRequestStatus } from '@/lib/partner/partner-request.mjs';
 
@@ -96,13 +96,17 @@ function DossierCard({ user, dossier, busyKey, onSpecialPrice, onTogglePaid, onF
   const internal = dossier.internal;
   const sarange = internal?.sarange;
   const ok = sarange?.thresholdsMet === true;
+  // Sans volet solaire, la marge n'est pas calculable (coûts des autres
+  // produits non branchés) : voyant gris.
+  const hasSolar = (dossier.voletCount || 0) > 0;
+  const products = internal?.products || null;
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-bold text-slate-900">{dossier.clientName || 'Client sans nom'}</p>
           <p className="text-xs text-slate-500">
-            {[dossier.quoteNumber, dossier.clientCity, dossier.partnerName, `${dossier.voletCount} volet${dossier.voletCount > 1 ? 's' : ''}`,
+            {[dossier.quoteNumber, dossier.clientCity, dossier.partnerName, describeQuoteContent(dossier),
               dossier.withPose ? 'avec pose' : 'fourniture seule', dossier.modelVersion ? `modèle ${dossier.modelVersion}` : '']
               .filter(Boolean)
               .join(' · ')}
@@ -115,7 +119,8 @@ function DossierCard({ user, dossier, busyKey, onSpecialPrice, onTogglePaid, onF
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          <span className={`h-3 w-3 rounded-full ${ok ? 'bg-emerald-500' : 'bg-red-500'}`} title={ok ? 'Seuils de marge tenus' : 'Seuils de marge non tenus'} />
+          <span className={`h-3 w-3 rounded-full ${!hasSolar ? 'bg-slate-300' : ok ? 'bg-emerald-500' : 'bg-red-500'}`}
+            title={!hasSolar ? 'Marge non calculée : coûts des fenêtres et autres volets pas encore branchés' : ok ? 'Seuils de marge tenus (volets solaires)' : 'Seuils de marge non tenus (volets solaires)'} />
           <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${status.className}`}>{status.label}</span>
         </div>
       </div>
@@ -135,11 +140,32 @@ function DossierCard({ user, dossier, busyKey, onSpecialPrice, onTogglePaid, onF
             <Amount key={share.id} label={share.label} value={share.amount} rate={share.rate} />
           ))}
           <Amount label="Provision SAV" value={internal.sav} />
-          <Amount label="Coûts (matière, atelier, pose…)" value={internal.costs?.total} />
-          <Amount label="Marge contributive SARANGE" value={sarange?.contribution} rate={sarange?.contributionRate}
-            tone={ok ? 'ring-1 ring-emerald-200' : 'ring-1 ring-red-200'} />
-          <Amount label="Marge complète SARANGE" value={sarange?.fullMargin} rate={sarange?.fullMarginRate}
-            tone={ok ? 'ring-1 ring-emerald-200' : 'ring-1 ring-red-200'} />
+          {hasSolar ? (
+            <>
+              <Amount label={products ? 'Coûts volets solaires' : 'Coûts (matière, atelier, pose…)'} value={internal.costs?.total} />
+              <Amount label={products ? 'Marge contributive (solaires)' : 'Marge contributive SARANGE'} value={sarange?.contribution}
+                rate={sarange?.contributionRate} tone={ok ? 'ring-1 ring-emerald-200' : 'ring-1 ring-red-200'} />
+              <Amount label={products ? 'Marge complète (solaires)' : 'Marge complète SARANGE'} value={sarange?.fullMargin}
+                rate={sarange?.fullMarginRate} tone={ok ? 'ring-1 ring-emerald-200' : 'ring-1 ring-red-200'} />
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {products ? (
+        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
+          <p className="flex items-center gap-2 font-semibold text-slate-700">
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-300" title="Coûts de revient pas encore branchés" />
+            Fenêtres, portes et autres volets (prix du bureau −20 %)
+          </p>
+          <p className="mt-1">
+            {[
+              `prix client ${euro(products.soldHt)} HT${products.discountHt ? ` (remise ${euro(products.discountHt)})` : ''}`,
+              `partenaire ${euro(products.partnerAmount)}`,
+              ...(products.shares || []).map((share) => `${share.label} ${euro(share.amount)}`),
+              `SAV ${euro(products.sav)}`,
+              `reste SARANGE avant coûts ${euro(products.sarangeBeforeCosts)}`,
+            ].join(' · ')}
+          </p>
         </div>
       ) : null}
 

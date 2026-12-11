@@ -22,15 +22,20 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { euro, formatDate, getPartnerStatus, partnerFetch, percent } from '@/components/partner/partner-fetch';
 import { DEFAULT_COMPANY_INSURANCE } from '@/lib/company-insurance.mjs';
 import PartnerPhotos from '@/components/partner/PartnerPhotos';
+import PartnerProductsCard, {
+  partnerProductsFromInput,
+  partnerProductsToInput,
+} from '@/components/partner/PartnerProductsCard';
 import { describePartnerFollowUp } from '@/lib/partner/partner-follow-up.mjs';
 import { buildSigningShareLinks, buildSigningShareText } from '@/lib/partner/partner-share.mjs';
-import { buildPartnerVoletDrawingItem } from '@/lib/partner/partner-volet-drawing.mjs';
+import { buildPartnerDrawingItem } from '@/lib/partner/partner-volet-drawing.mjs';
 import { PARTNER_MAX_VARIANTS, partnerVariantLetter, partnerVariantName } from '@/lib/partner/partner-variants.mjs';
 import { uploadQuoteDeliveryPdf } from '@/lib/quote-delivery-upload';
 
 /**
  * Écran de devis du partenaire, pensé pour le téléphone, chez le client :
- * fiche client, volets (cotes tableau), pose, évacuation, accessoires, remise.
+ * fiche client, volets solaires (cotes tableau), puis fenêtres, portes et
+ * autres volets (prix du bureau −20 %), pose, évacuation, accessoires, remise.
  * Les prix sont calculés par le serveur à chaque modification ; le devis est
  * enregistré dans « Mes devis » de SARANGE, puis envoyé au client avec son
  * lien de signature, ou signé tout de suite sur cet appareil.
@@ -97,6 +102,7 @@ const snapshotFromInput = (input = {}) => {
       color: volet.color || 'blanc',
       unitPriceHt: volet.unitPriceHt || '',
     })),
+    products: partnerProductsFromInput(dossier.products),
     accessories: Object.fromEntries((dossier.accessories || []).map((entry) => [entry.id, entry.quantity])),
     details: { volets: {}, removeOldShutters: false, note: '', ...(input.details || {}) },
     confirmations: dossier.forcedDiscountConfirmed ? { first: true, second: true } : { first: false, second: false },
@@ -110,7 +116,9 @@ const toPricingInput = (snapshot) => ({
     vatRate: snapshot.withPose ? snapshot.vatRate : 20,
     discountPercent: Number(String(snapshot.discountPercent).replace(',', '.')) || 0,
     forcedDiscountConfirmed: snapshot.confirmations.first && snapshot.confirmations.second,
-    volets: snapshot.volets.map((volet) => ({
+    // Volet solaire laissé vide (ni largeur ni hauteur) : ignoré, pour un
+    // devis de fenêtres seules.
+    volets: snapshot.volets.filter((volet) => volet.widthMm || volet.heightMm).map((volet) => ({
       id: volet.id,
       widthMm: Number(volet.widthMm) || 0,
       heightMm: Number(volet.heightMm) || 0,
@@ -120,6 +128,7 @@ const toPricingInput = (snapshot) => ({
         ? { unitPriceHt: Number(String(volet.unitPriceHt).replace(',', '.')) }
         : {}),
     })),
+    products: partnerProductsToInput(snapshot.products || []),
     accessories: Object.entries(snapshot.accessories)
       .filter(([, quantity]) => Number(quantity) > 0)
       .map(([id, quantity]) => ({ id, quantity: Number(quantity) })),
@@ -168,7 +177,7 @@ const buildPdf = async (saved) => {
   // (rien n'est ajouté au devis enregistré).
   const withDrawings = (items = []) =>
     items.map((item) => {
-      const drawingItem = item.customImage ? null : buildPartnerVoletDrawingItem(item);
+      const drawingItem = item.customImage ? null : buildPartnerDrawingItem(item);
       const drawing = drawingItem ? renderMenuiserieToDataURL(drawingItem) : null;
       return drawing?.dataUrl ? { ...item, customImage: drawing.dataUrl } : item;
     });
@@ -233,6 +242,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
   const [vatRate, setVatRate] = useState(10);
   const [discountPercent, setDiscountPercent] = useState('');
   const [volets, setVolets] = useState(() => [newVolet()]);
+  const [products, setProducts] = useState([]);
   const [details, setDetails] = useState({ volets: {}, removeOldShutters: false, note: '' });
   const [accessories, setAccessories] = useState({});
   const [confirmations, setConfirmations] = useState({ first: false, second: false });
@@ -303,12 +313,13 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
     setWithPose(snapshot.withPose);
     setVatRate(snapshot.vatRate);
     setDiscountPercent(snapshot.discountPercent);
-    setVolets(snapshot.volets.length ? snapshot.volets : [newVolet()]);
+    setVolets(snapshot.volets.length || snapshot.products?.length ? snapshot.volets : [newVolet()]);
+    setProducts(snapshot.products || []);
     setAccessories(snapshot.accessories);
     setDetails(snapshot.details);
     setConfirmations(snapshot.confirmations);
   }
-  const captureSnapshot = () => ({ withPose, vatRate, discountPercent, volets, accessories, details, confirmations });
+  const captureSnapshot = () => ({ withPose, vatRate, discountPercent, volets, products, accessories, details, confirmations });
 
   const locked = quoteState?.status === 'signed';
   const touch = () => {
@@ -319,8 +330,8 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
 
   // ── Saisie envoyée au serveur (aucun prix n'est calculé ici) ──────────────
   const pricingInput = useMemo(
-    () => toPricingInput({ withPose, vatRate, discountPercent, confirmations, volets, accessories, details }),
-    [withPose, vatRate, discountPercent, confirmations, volets, accessories, details]
+    () => toPricingInput({ withPose, vatRate, discountPercent, confirmations, volets, products, accessories, details }),
+    [withPose, vatRate, discountPercent, confirmations, volets, products, accessories, details]
   );
 
   useEffect(() => {
@@ -373,7 +384,13 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
     touch();
   };
   const removeVolet = (id) => {
-    setVolets((current) => (current.length > 1 ? current.filter((volet) => volet.id !== id) : current));
+    // Le dernier volet solaire peut partir quand le devis a d'autres produits.
+    setVolets((current) => (current.length > 1 || products.length ? current.filter((volet) => volet.id !== id) : current));
+    touch();
+  };
+  const changeProducts = (next) => {
+    setProducts(next);
+    setConfirmations({ first: false, second: false });
     touch();
   };
   const changeDiscount = (value) => {
@@ -561,8 +578,12 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
   const canSend = Boolean(pricing?.status?.canSend) && !locked && !busy;
   const suppliesHt = pricing
     ? (pricing.lines || []).reduce((sum, line) => sum + (line.totalHt || 0), 0) +
-      (pricing.accessories || []).reduce((sum, item) => sum + (item.totalHt || 0), 0)
+      (pricing.accessories || []).reduce((sum, item) => sum + (item.totalHt || 0), 0) +
+      (pricing.products?.suppliesHt || 0)
     : 0;
+  const productsPoseHt = pricing?.products?.poseTotalHt || 0;
+  const poseHt = (pricing?.pose?.totalHt || 0) + productsPoseHt;
+  const hasProducts = products.length > 0;
 
   return (
     <div className="space-y-4 pb-40" ref={topRef}>
@@ -689,7 +710,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
           <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
             <input type="checkbox" className="h-5 w-5" checked={client.memeAdresseChantier}
               onChange={(event) => updateClient('memeAdresseChantier', event.target.checked)} />
-            Les volets sont à cette adresse
+            Le chantier est à cette adresse
           </label>
           {!client.memeAdresseChantier ? (
             <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -707,7 +728,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
                     }));
                     touch();
                   }}
-                  placeholder="Adresse où poser les volets"
+                  placeholder="Adresse du chantier"
                 />
               </Field>
               <Field label="Code postal">
@@ -790,7 +811,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <input className={`${inputClass} font-semibold`} placeholder={`Volet ${index + 1} — pièce (ex. Chambre 1)`}
                       value={detail.room || ''} onChange={(event) => updateDetail(volet.id, 'room', event.target.value)} />
-                    <button type="button" onClick={() => removeVolet(volet.id)} disabled={volets.length < 2}
+                    <button type="button" onClick={() => removeVolet(volet.id)} disabled={volets.length < 2 && !hasProducts}
                       className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 disabled:opacity-30"
                       title="Retirer ce volet">
                       <Trash2 size={16} />
@@ -862,6 +883,10 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
           </button>
         </Card>
 
+        {/* ── Autres produits (prix du bureau −20 %) ── */}
+        <PartnerProductsCard products={products} onChange={changeProducts} lines={pricing?.products?.lines}
+          withPose={withPose} clientScreen={clientScreen} />
+
         {/* ── Pose ── */}
         <Card title="Pose">
           <div className="flex gap-2">
@@ -876,8 +901,16 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
             <div className="mt-3 space-y-3">
               {pricing?.pose ? (
                 <p className="text-sm text-slate-600">
-                  Pose : {pricing.pose.quantity} × {euro(pricing.pose.perVoletHt)} HT = <strong>{euro(pricing.pose.totalHt)} HT</strong>
+                  Pose des volets solaires : {pricing.pose.quantity} × {euro(pricing.pose.perVoletHt)} HT = <strong>{euro(pricing.pose.totalHt)} HT</strong>
                 </p>
+              ) : null}
+              {productsPoseHt ? (
+                <p className="text-sm text-slate-600">
+                  Pose des autres produits : <strong>{euro(productsPoseHt)} HT</strong>
+                </p>
+              ) : null}
+              {pricing?.pose || productsPoseHt ? (
+                <p className="text-xs text-slate-400">Prix de pose dégressif selon le nombre total d&apos;appareils du chantier.</p>
               ) : null}
               <Field label="TVA">
                 <select className={inputClass} value={vatRate} onChange={(event) => { setVatRate(Number(event.target.value)); touch(); }}>
@@ -889,7 +922,7 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" className="h-5 w-5" checked={details.removeOldShutters}
                   onChange={(event) => { setDetails((current) => ({ ...current, removeOldShutters: event.target.checked })); touch(); }} />
-                Anciens volets à déposer et évacuer{details.removeOldShutters && evacuationHt ? ` (${euro(evacuationHt)} HT)` : ''}
+                Anciens volets ou menuiseries à déposer et évacuer{details.removeOldShutters && evacuationHt ? ` (${euro(evacuationHt)} HT)` : ''}
               </label>
             </div>
           ) : (
@@ -934,8 +967,13 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
             <input className={inputClass} type="number" inputMode="decimal" min={0} max={100} step={0.5}
               value={discountPercent} onChange={(event) => changeDiscount(event.target.value)} />
           </Field>
-          {!clientScreen && partner ? (
-            <p className="mt-2 text-xs text-slate-500">Remise possible sans toucher à votre part : jusqu&apos;à {percent(partner.maxDiscountPercent)}.</p>
+          {!clientScreen && partner?.hasSolar ? (
+            <p className="mt-2 text-xs text-slate-500">Volets solaires : remise possible sans toucher à votre part jusqu&apos;à {percent(partner.maxDiscountPercent)}.</p>
+          ) : null}
+          {!clientScreen && partner?.hasProducts ? (
+            <p className="mt-2 text-xs text-slate-500">
+              Fenêtres, portes et autres volets : la remise est prise sur votre part (jusqu&apos;à {percent(partner.productsMaxDiscountPercent)}).
+            </p>
           ) : null}
           {partner?.forced && !partner.blocked ? (
             clientScreen ? (
@@ -997,12 +1035,12 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
         {previewError ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{previewError}</p> : null}
         {pricing ? (
           <dl className="space-y-1 text-sm">
-            <div className="flex justify-between"><dt>Volets et accessoires HT</dt><dd>{euro(suppliesHt)}</dd></div>
-            {pricing.pose ? <div className="flex justify-between"><dt>Pose HT</dt><dd>{euro(pricing.pose.totalHt)}</dd></div> : null}
+            <div className="flex justify-between"><dt>Fournitures HT</dt><dd>{euro(suppliesHt)}</dd></div>
+            {poseHt ? <div className="flex justify-between"><dt>Pose HT</dt><dd>{euro(poseHt)}</dd></div> : null}
             {pricing.totals.discountHt > 0 ? (
               <div className="flex justify-between text-rose-700"><dt>Remise {percent(pricing.totals.discountPercent)}</dt><dd>− {euro(pricing.totals.discountHt)}</dd></div>
             ) : null}
-            {pricing.totals.extrasHt > 0 ? <div className="flex justify-between"><dt>Évacuation des anciens volets HT</dt><dd>{euro(pricing.totals.extrasHt)}</dd></div> : null}
+            {pricing.totals.extrasHt > 0 ? <div className="flex justify-between"><dt>Évacuation HT</dt><dd>{euro(pricing.totals.extrasHt)}</dd></div> : null}
             <div className="flex justify-between border-t border-slate-100 pt-1 font-semibold"><dt>Total HT</dt><dd>{euro(pricing.totals.ht)}</dd></div>
             <div className="flex justify-between"><dt>TVA {percent(pricing.totals.vatRate)}</dt><dd>{euro(pricing.totals.vat)}</dd></div>
             <div className="flex justify-between text-xl font-black text-slate-900"><dt>Total TTC</dt><dd>{euro(pricing.totals.ttc)}</dd></div>

@@ -1378,6 +1378,30 @@ mensuels, transport, achat-revente.
   `variants[]` (saisie, calcul, repartition) ; la variante signee
   (`signatureWorkflow.selectedVariantId`, `pickPartnerVariant`) fait foi pour
   la commission, la liste et les releves.
+- Fenetres, portes-fenetres, coulissant 2 vantaux, porte d'entree (vitree,
+  pleine, panneau decoratif) et volets roulants radio / filaire / manuel, en
+  PVC blanc ou bicolore blanc / 7016 (volets : blanc ou 7016), section
+  discrete sous les volets solaires (`PartnerProductsCard.jsx`, saisie
+  `dossier.products`) :
+  - prix = prix de l'application du bureau x 0,80 : ligne fabriquee par
+    `buildLeadCartItems`, prix par `calculateItemPrice`, designation par
+    `generateDesignation`, schema decrit pour le dessin du PDF
+    (`partner-office-products.mjs`) ; le catalogue du bureau
+    (`users/{owner}/catalogue/config` : coefficients, options, vitrages) est
+    lu par `partner-catalogue-service.js` (cache 5 min) et applique avant le
+    calcul ; hors grille ou sans prix : refuse (demande a SARANGE) ;
+  - pose : bareme par famille (`partner-products.mjs` : volets 300 a 210,
+    menuiseries 340 a 250, portes 490 a 400), palier choisi sur le nombre
+    TOTAL d'appareils du chantier, volets solaires compris (le palier des
+    volets solaires aussi) ;
+  - parts du partenaire et internes sur le montant avant remise, remise prise
+    entierement sur la part du partenaire, refusee quand elle deviendrait
+    negative ; couts de revient non connus : « reste SARANGE avant couts »
+    seulement (`internal.products`) ;
+  - devis : lignes « Produit/Service » au prix exact, avec la designation du
+    bureau et le schema dessine au moment du PDF
+    (`buildPartnerProductDrawingItem`) ; l'evacuation compte aussi les
+    menuiseries (poids au m2 de leur famille).
 
 ### 17.3 ter Administration (`/partenaires-admin`)
 
@@ -1398,6 +1422,9 @@ mensuels, transport, achat-revente.
   montree au partenaire, commission payee) ; les signees entrent dans les
   releves mensuels et l'export partenaire.
 - Dossiers a variantes : montants de chaque variante, et variante signee.
+- Dossiers avec fenetres ou autres volets : bloc a part (prix client, part du
+  partenaire, parts internes, SAV, reste SARANGE avant couts), voyant gris ;
+  marges et voyant vert/rouge sur les volets solaires seulement.
 
 ### 17.4 Acces
 
@@ -1429,4 +1456,7 @@ l'absence de valeur `undefined` dans la saisie nettoyee.
 `tests/partner-request.test.mjs` (demandes, commission, ligne de releve),
 `tests/partner-variants.test.mjs` (saisie des variantes, variante qui fait
 foi, saisie rejouee), `tests/partner-volet-drawing.test.mjs` (schema reel du
-PDF : panneau solaire, cotes, teinte).
+PDF : panneau solaire, cotes, teinte), `tests/partner-products.test.mjs`
+(fenetres et autres volets : meme prix que le selecteur du bureau, catalogue
+applique, hors grille, baremes de pose sur tout le chantier, remise prise sur
+la part du partenaire, devis au centime avec schema et evacuation).

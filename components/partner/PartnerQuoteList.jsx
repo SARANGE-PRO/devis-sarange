@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { BellRing, FileText, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react';
 
-import { euro, formatDate, getPartnerStatus, partnerFetch } from '@/components/partner/partner-fetch';
+import { describeQuoteContent, euro, formatDate, getPartnerStatus, partnerFetch } from '@/components/partner/partner-fetch';
 import { describePartnerFollowUp } from '@/lib/partner/partner-follow-up.mjs';
 import {
   PARTNER_REMINDER_LEVELS,
@@ -135,7 +135,7 @@ export default function PartnerQuoteList({ user, quotes, loading, error, onOpen,
                   <div className="min-w-0">
                     <p className="truncate font-bold text-slate-900">{quote.clientName || 'Client sans nom'}</p>
                     <p className="truncate text-xs text-slate-500">
-                      {[quote.quoteNumber, quote.clientCity, `${quote.voletCount} volet${quote.voletCount > 1 ? 's' : ''}`, quote.withPose ? 'avec pose' : 'fourniture seule',
+                      {[quote.quoteNumber, quote.clientCity, describeQuoteContent(quote), quote.withPose ? 'avec pose' : 'fourniture seule',
                         quote.variantCount > 1 ? (quote.status === 'signed' && quote.variantName ? `variante signée : ${quote.variantName}` : `${quote.variantCount} variantes`) : '']
                         .filter(Boolean)
                         .join(' · ')}
