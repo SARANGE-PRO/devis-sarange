@@ -21,7 +21,9 @@ import {
   mirrorComptaExportStatus,
   saveComptaSettings as mirrorComptaSettingsToCloud,
 } from '@/lib/firebase/compta';
-import { subscribeToUserQuotes } from '@/lib/firebase/quotes';
+import { saveQuoteInvoicingSnapshot, subscribeToUserQuotes } from '@/lib/firebase/quotes';
+import { buildInvoicingSnapshot } from '@/lib/invoicing-snapshot';
+import { isQuoteSigned } from '@/lib/quote-signature';
 import { buildClientSearchText } from '@/lib/client-cloud';
 import { formatQuoteUpdatedAt } from '@/lib/quote-cloud';
 import { buildSearchIndex, matchesSearchIndex } from '@/lib/search.mjs';
@@ -575,6 +577,7 @@ export default function ComptaPage() {
   const [workingExportId, setWorkingExportId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [isPreparingInvoicing, setIsPreparingInvoicing] = useState(false);
 
   const deferredSearch = useDeferredValue(searchTerm);
 
@@ -652,6 +655,40 @@ export default function ComptaPage() {
   const hiddenQuotesCount = filteredQuotes.length - visibleQuotes.length;
   const showMoreQuotes = () =>
     setVisibleWindow({ key: filtersKey, count: visibleCount + COMPTA_PAGE_SIZE });
+
+  // Devis signés sans lignes facturables figées (signés avant ce mécanisme) :
+  // sarange-finances ne peut pas les facturer tant qu'ils ne sont pas préparés.
+  const quotesToPrepare = useMemo(
+    () => quotes.filter((quote) => isQuoteSigned(quote) && !quote.invoicing?.v),
+    [quotes]
+  );
+
+  const handlePrepareInvoicing = async () => {
+    if (!user || isPreparingInvoicing) return;
+    setIsPreparingInvoicing(true);
+    setActionError('');
+    setActionMessage('');
+    setActionWarning('');
+    let done = 0;
+    const failed = [];
+    for (const quote of quotesToPrepare) {
+      try {
+        const invoicing = buildInvoicingSnapshot(quote);
+        if (!invoicing) throw new Error('aucune ligne');
+        await saveQuoteInvoicingSnapshot({ userId: user.uid, quoteId: quote.id, invoicing });
+        done += 1;
+      } catch (error) {
+        failed.push(`${quote.quoteNumber || quote.id} (${error?.message || 'erreur'})`);
+      }
+    }
+    if (done) {
+      setActionMessage(
+        `${done} devis signé${done > 1 ? 's' : ''} prêt${done > 1 ? 's' : ''} à facturer dans SARANGE Finances.`
+      );
+    }
+    if (failed.length) setActionWarning(`Non préparés : ${failed.join(', ')}.`);
+    setIsPreparingInvoicing(false);
+  };
 
   const stats = useMemo(() => {
     const counters = { total: decoratedQuotes.length, generated: 0, imported: 0, notPrepared: 0 };
@@ -939,6 +976,26 @@ export default function ComptaPage() {
           {actionError && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
               {actionError}
+            </div>
+          )}
+
+          {quotesToPrepare.length > 0 && (
+            <div className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+              <p>
+                <strong>{quotesToPrepare.length}</strong> devis signé
+                {quotesToPrepare.length > 1 ? 's' : ''} pas encore prêt
+                {quotesToPrepare.length > 1 ? 's' : ''} à facturer dans SARANGE Finances
+                (lignes de facture à figer depuis ce poste).
+              </p>
+              <button
+                type="button"
+                onClick={handlePrepareInvoicing}
+                disabled={isPreparingInvoicing}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-sky-700 disabled:opacity-60"
+              >
+                {isPreparingInvoicing ? <Loader2 size={15} className="animate-spin" /> : <FileCheck2 size={15} />}
+                Préparer la facturation
+              </button>
             </div>
           )}
 
