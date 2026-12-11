@@ -1225,9 +1225,10 @@ une fois par projet et affiche les vignettes sous la ligne.
 
 Un partenaire (aujourd'hui MAT COM) vend des volets roulants solaires **au nom
 de SARANGE** (vente directe : SARANGE facture le client). Il a son propre
-espace, separe de l'application interne. Etape 1 livree : socle (role, grille,
-moteur de calcul, route de calcul, chiffrage rapide). A venir : ecran de devis
-complet, PDF et signature, suivi apres signature, espace admin des gains.
+espace, separe de l'application interne. Livre : socle (role, grille, moteur),
+ecran de devis complet, PDF SARANGE et signature (lien e-mail ou sur place),
+liste des devis du partenaire. A venir : espace admin des gains et releves
+mensuels, transport, achat-revente.
 
 ### 17.1 Confidentialite : le depot est PUBLIC
 
@@ -1277,12 +1278,48 @@ complet, PDF et signature, suivi apres signature, espace admin des gains.
   remise « forcee », double confirmation exigee, marge SARANGE figee, parts
   internes proportionnelles au CA reel, surplus pris sur la part du
   partenaire ; refusee quand cette part deviendrait negative.
+- Prix unitaire HT arrondi au centime PUIS multiplie par la quantite (regle
+  des devis) : le devis retombe au centime sur le calcul (529 EUR TTC =
+  440,83 EUR HT, 3 volets = 1 322,49 EUR HT).
 - Teinte hors standard : prix en attente (estimation seulement) tant que
   SARANGE n'a pas saisi le prix fournisseur (champ reserve aux administrateurs).
 - `toPartnerView` retire tout ce qui est interne (couts, parts, marges) : seule
   forme renvoyee a un compte partenaire. `sanitizePartnerDossierInput` borne la
-  saisie (TVA 20 % en fourniture seule, prix speciaux et couts de livraison
-  reserves aux administrateurs).
+  saisie (TVA 20 % en fourniture seule, 10 % ou 20 % avec pose, jamais 5,5 % ;
+  prix speciaux et couts de livraison reserves aux administrateurs).
+
+### 17.3 bis Devis, envoi et signature
+
+- `lib/partner/partner-quote.mjs` (pur, teste) : fiche client, details
+  (piece, type de pose, anciens volets a evacuer, note pour SARANGE) et lignes
+  du devis. Volets et accessoires = lignes `custom-product` aux prix EXACTS du
+  moteur (le volet solaire du catalogue appliquerait ses coefficients), pose
+  en sous-ligne (`customPoseHt`), remise = ligne `remise-commerciale`,
+  evacuation = ligne `gestion-dechets` calculee au poids comme au bureau
+  (volets 12 kg/m2, hors commission). Reglement : 100 % a la commande en
+  fourniture seule, echeancier fabrication/pose avec pose.
+- `lib/partner/partner-quote-service.js` (server-only) : le devis est ecrit
+  dans `users/{ownerUid}/quotes` (compte de `resolveSiteLeadsOwnerUid`, comme
+  les demandes du site) : SARANGE le voit dans « Mes devis », numerote (heure
+  de Paris), avec ses CGV figees. Le dossier `partnerDossiers/{quoteId}`
+  (aucune regle Firestore, serveur seulement) garde la saisie, la vue
+  partenaire, le calcul interne complet et l'appartenance (`partnerUid`).
+  Tout est recalcule cote serveur a chaque enregistrement ; un devis signe ne
+  se modifie plus ; un devis envoye puis modifie desactive l'ancien lien.
+- Routes : `GET/POST /api/partner/quotes` (liste + catalogue public, un devis,
+  apercu en direct, enregistrement), `POST /api/partner/upload` (PDF en
+  morceaux dans la zone de transit DU partenaire), `POST /api/partner/send`.
+- Le PDF est produit par le navigateur (`buildQuotePdfDocument`, meme
+  generateur que le bureau) depuis le devis enregistre ; l'envoi recontrole
+  son numero et ses totaux. `createAndSendQuoteDelivery` recoit
+  `stagingUserId` (zone de transit du partenaire) et `partner`, conserve dans
+  la session : tous les e-mails au client partent de l'adresse SARANGE sous le
+  nom « SARANGE – votre conseiller <nom> », reponse au conseiller, copie
+  cachee au conseiller et a `QUOTE_SIGNATURE_INTERNAL_EMAIL`, ligne « Votre
+  conseiller » dans le corps. Le nom vient du compte Google du partenaire.
+- « Faire signer » : envoi par e-mail puis ouverture de `/signature/<id>` sur
+  l'appareil du partenaire (le client signe sur place ; un devis deja envoye
+  et inchange s'ouvre sans renvoi). « Ecran client » masque le gain.
 
 ### 17.4 Acces
 
@@ -1299,8 +1336,11 @@ complet, PDF et signature, suivi apres signature, espace admin des gains.
 ### 17.5 Tests
 
 `tests/partner-pricing.test.mjs` : grille (liste blanche des champs publics),
-arrondis, coffre et moteur, pose, commissions de l'exemple (198,38 / 340,65),
+arrondis, coffre et moteur, pose, commissions de l'exemple (198,37 / 340,65),
 remise forcee, teinte speciale, extras, nettoyage de saisie, vue partenaire.
 Les tests sur les chiffres reels (remise max 1,28 %, tableau des remises
 forcees) sont dans `MATCOM/partner-pricing.private.test.mjs`, executes
 seulement sur le poste qui possede l'extraction privee.
+`tests/partner-quote.test.mjs` : le devis retombe au centime sur le moteur
+(HT, TVA, TTC) avec pose, accessoires, evacuation, remise libre et forcee ;
+contrat, reglement, fiche client, teinte en attente non envoyable.

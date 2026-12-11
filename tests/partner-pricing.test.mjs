@@ -101,16 +101,19 @@ run('pose dégressive : 250 / 220 / 190 / 175 / 160 € HT par volet', () => {
   assert.equal(getPoseTierPrice(tarif, 0), 0);
 });
 
+// Prix unitaire HT arrondi au centime puis × quantité (règle des devis) :
+// 529 € TTC = 440,83 € HT, soit 1 322,49 € HT pour trois (1 322,50 dans la
+// proposition, calculée sans arrondir le prix unitaire).
 run('commission au prix public : 15 % sans pose, 18 % avec pose (exemple de la proposition)', () => {
   const supply = computePartnerDossier({
     tarif,
     model: syntheticModel,
     dossier: { withPose: false, volets: [{ widthMm: 1200, heightMm: 1400, quantity: 3 }] },
   });
-  assert.equal(supply.totals.ht, 1322.5);
-  assert.equal(supply.partner.amount, 198.38);
+  assert.equal(supply.totals.ht, 1322.49);
+  assert.equal(supply.partner.amount, 198.37);
   assert.equal(supply.totals.vat, 264.5);
-  assert.equal(supply.totals.ttc, 1587);
+  assert.equal(supply.totals.ttc, 1586.99);
 
   const withPose = computePartnerDossier({
     tarif,
@@ -118,7 +121,7 @@ run('commission au prix public : 15 % sans pose, 18 % avec pose (exemple de la p
     dossier: { withPose: true, vatRate: 10, volets: [{ widthMm: 1200, heightMm: 1400, quantity: 3 }] },
   });
   assert.equal(withPose.pose.perVoletHt, 190);
-  assert.equal(withPose.totals.ht, 1892.5);
+  assert.equal(withPose.totals.ht, 1892.49);
   assert.equal(withPose.partner.amount, 340.65);
   assert.equal(withPose.totals.vatRate, 10);
 });
@@ -207,9 +210,9 @@ run('évacuation hors commission, livraison exclue à son coût réel', () => {
       extras: [{ kind: 'evacuation', amountHt: 90 }],
     },
   });
-  assert.equal(result.totals.ht, 1982.5);
+  assert.equal(result.totals.ht, 1982.49);
   assert.equal(result.partner.amount, 340.65);
-  assert.equal(result.internal.commissionBaseHt, 1892.5);
+  assert.equal(result.internal.commissionBaseHt, 1892.49);
 
   const delivery = computePartnerDossier({
     tarif,
@@ -220,7 +223,7 @@ run('évacuation hors commission, livraison exclue à son coût réel', () => {
     },
   });
   // 20 € de surplus de port commissionnés.
-  assert.equal(delivery.internal.commissionBaseHt, 1342.5);
+  assert.equal(delivery.internal.commissionBaseHt, 1342.49);
 });
 
 run('hors grille et quantité manquante : bloquants', () => {
@@ -259,6 +262,7 @@ run('saisie navigateur nettoyée : bornes, TVA, prix spéciaux réservés à SAR
 
   const admin = sanitizePartnerDossierInput({ ...raw, withPose: true, volets: [{ ...raw.volets[0], color: 'autre' }] }, { allowSpecialPrices: true });
   assert.equal(admin.vatRate, 10);
+  assert.equal(sanitizePartnerDossierInput({ ...raw, withPose: true, vatRate: 5.5 }).vatRate, 20);
   assert.equal(admin.volets[0].specialColorPublicTtc, 1);
   assert.equal(admin.extras[0].costHt, 0);
 });
