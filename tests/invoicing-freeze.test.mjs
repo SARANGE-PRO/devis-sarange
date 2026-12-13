@@ -1,0 +1,105 @@
+// Lignes facturables figées à la signature (lib/invoicing-freeze.mjs).
+//   node --import ./tests/helpers/register-alias.mjs tests/invoicing-freeze.test.mjs
+import assert from 'node:assert/strict';
+
+const { buildInvoicingSnapshot } = await import('../lib/invoicing-snapshot.js');
+const { hasCurrentSignedInvoicing, invoicingPatchFor, isQuoteSigned, signedInvoicingFrom, signedTotalTTCCentsOf, toIso } = await import('../lib/invoicing-freeze.mjs');
+
+const item = (id, unitPrice, extra = {}) => ({ id, productId: 'fenetre-2v', sheetName: 'Fenêtre 2V', productLabel: 'Fenêtre 2 vantaux', widthMm: 1400, heightMm: 1350, unitPrice, quantity: 1, includePose: false, remise: 0, ...extra });
+const mono = {
+  id: 'q1',
+  quoteNumber: 'D2026-0042',
+  quoteIssuedAt: { toDate: () => new Date('2026-11-02T10:00:00.000Z') },
+  payload: { clientData: { nom: 'DUPONT' }, cartItems: [item('a', 900), item('b', 600, { includePose: true })], tvaRate: 10, quoteSettings: {} },
+};
+const NOW = '2026-12-13T10:00:00.000Z';
+
+assert.equal(toIso(mono.quoteIssuedAt), '2026-11-02T10:00:00.000Z');
+assert.equal(toIso({ _seconds: 1 }), '1970-01-01T00:00:01.000Z');
+assert.equal(toIso(null), '');
+
+// --- Devis non signé : `invoicing` seulement --------------------------------
+const draft = invoicingPatchFor(mono, buildInvoicingSnapshot, { now: NOW });
+assert.ok(draft.patch.invoicing.v, 'lignes calculées');
+assert.equal(draft.patch.invoicingSigned, undefined, 'rien de figé sans signature');
+assert.equal(isQuoteSigned(mono), false);
+const total = Object.values(draft.invoicing.variants)[0].totalTTCCents;
+assert.ok(total > 0);
+
+// --- Signature : lignes figées, liées à la session, au centime du TTC signé ---
+const signed = { ...mono, status: 'signed', signatureWorkflow: { status: 'signed', sessionId: 'sess-1', signedAt: { toDate: () => new Date('2026-11-05T09:00:00.000Z') }, totalTTC: total / 100 } };
+assert.equal(signedTotalTTCCentsOf(signed), total);
+const atSignature = invoicingPatchFor(signed, buildInvoicingSnapshot, { atSignature: true, now: NOW });
+const frozen = atSignature.patch.invoicingSigned;
+assert.equal(frozen.v, 1);
+assert.equal(frozen.sessionId, 'sess-1');
+assert.equal(frozen.signedAt, '2026-11-05T09:00:00.000Z');
+assert.equal(frozen.frozenAt, NOW);
+assert.equal(frozen.source, 'signature');
+assert.equal(frozen.signedTotalTTCCents, total);
+assert.equal(frozen.matchesSignedTotal, true);
+assert.deepEqual(Object.keys(frozen.variants), [frozen.variantId]);
+assert.deepEqual(frozen.variants[frozen.variantId], atSignature.invoicing.variants[frozen.variantId], 'mêmes lignes que le calcul');
+// Firestore refuse `undefined` : rien de tel dans ce qui est écrit.
+assert.doesNotThrow(() => JSON.stringify(atSignature.patch, (key, value) => { if (value === undefined) throw new Error(`undefined : ${key}`); return value; }));
+
+// --- Déjà figé pour cette signature : on n'y touche plus ---------------------
+const withFrozen = { ...signed, invoicingSigned: frozen };
+assert.equal(hasCurrentSignedInvoicing(withFrozen), true);
+// Les prix ont bougé depuis (catalogue, réenregistrement) : `invoicing` suit, les lignes signées restent.
+const drifted = { ...withFrozen, payload: { ...withFrozen.payload, cartItems: [item('a', 950), item('b', 600, { includePose: true })] } };
+const later = invoicingPatchFor(drifted, buildInvoicingSnapshot, { now: '2027-01-01T00:00:00.000Z' });
+assert.equal(later.patch.invoicingSigned, undefined, 'lignes signées jamais refigées');
+assert.deepEqual(later.invoicingSigned, frozen);
+assert.notEqual(Object.values(later.invoicing.variants)[0].totalTTCCents, total, '`invoicing` suit le dernier calcul');
+
+// --- Reprise d'un devis signé avant ce mécanisme -----------------------------
+// Les lignes retombent sur le TTC signé : figées (source « reprise »).
+const reprise = invoicingPatchFor(signed, buildInvoicingSnapshot, { now: NOW });
+assert.equal(reprise.patch.invoicingSigned.source, 'reprise');
+assert.equal(reprise.patch.invoicingSigned.matchesSignedTotal, true);
+// Elles n'y retombent pas (prix recalculés depuis) : rien n'est figé, la facturation le signalera.
+const mismatch = invoicingPatchFor({ ...signed, signatureWorkflow: { ...signed.signatureWorkflow, totalTTC: total / 100 + 50 } }, buildInvoicingSnapshot, { now: NOW });
+assert.equal(mismatch.patch.invoicingSigned, undefined);
+assert.ok(mismatch.patch.invoicing.v);
+// À la signature même, l'écart est gardé et signalé (le contenu est celui qui vient d'être signé).
+const forced = invoicingPatchFor({ ...signed, signatureWorkflow: { ...signed.signatureWorkflow, totalTTC: total / 100 + 50 } }, buildInvoicingSnapshot, { atSignature: true, now: NOW });
+assert.equal(forced.patch.invoicingSigned.matchesSignedTotal, false);
+assert.equal(hasCurrentSignedInvoicing({ ...signed, invoicingSigned: forced.patch.invoicingSigned }), false, 'un figement en écart ne compte pas');
+
+// --- Nouvelle signature (devis renvoyé puis resigné) : refigé ------------------
+const resigned = { ...withFrozen, signatureWorkflow: { ...signed.signatureWorkflow, sessionId: 'sess-2' } };
+assert.equal(hasCurrentSignedInvoicing(resigned), false);
+assert.equal(invoicingPatchFor(resigned, buildInvoicingSnapshot, { atSignature: true, now: NOW }).patch.invoicingSigned.sessionId, 'sess-2');
+
+// --- Variantes : seule la variante retenue est figée -------------------------
+const multi = {
+  ...mono,
+  status: 'signed',
+  payload: {
+    clientData: { nom: 'DUPONT' },
+    variantsMode: true,
+    activeVariantId: 'v1',
+    variants: [
+      { id: 'v1', name: 'PVC', cartItems: [item('a', 900)], tvaRate: 10, quoteSettings: {} },
+      { id: 'v2', name: 'Alu', cartItems: [item('b', 1500)], tvaRate: 10, quoteSettings: {} },
+    ],
+  },
+};
+const all = buildInvoicingSnapshot({ ...multi, quoteIssuedAt: '2026-11-02T10:00:00.000Z', signatureWorkflow: {} });
+assert.deepEqual(Object.keys(all.variants).sort(), ['v1', 'v2']);
+const v2Total = all.variants.v2.totalTTCCents;
+const multiSigned = { ...multi, signatureWorkflow: { status: 'signed', sessionId: 'sess-3', selectedVariantId: 'v2', selectedVariantTotalTTC: v2Total / 100, totalTTC: 1 } };
+assert.equal(signedTotalTTCCentsOf(multiSigned), v2Total, 'TTC de la variante retenue');
+const multiFrozen = invoicingPatchFor(multiSigned, buildInvoicingSnapshot, { atSignature: true, now: NOW }).patch.invoicingSigned;
+assert.equal(multiFrozen.variantId, 'v2');
+assert.deepEqual(Object.keys(multiFrozen.variants), ['v2']);
+assert.equal(multiFrozen.matchesSignedTotal, true);
+// Variante retenue inconnue sur un devis à plusieurs variantes : rien à figer.
+assert.equal(signedInvoicingFrom(all, { ...multi, signatureWorkflow: { status: 'signed', sessionId: 's' } }), null);
+
+// --- Devis vide : rien ---------------------------------------------------------
+const empty = invoicingPatchFor({ id: 'q0', payload: { cartItems: [] } }, buildInvoicingSnapshot);
+assert.equal(empty.patch, null);
+
+console.log('invoicing-freeze.test.mjs : OK');
