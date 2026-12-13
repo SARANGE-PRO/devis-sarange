@@ -53,7 +53,11 @@ export default function ClientForm({
   initialData = null,
   reference = '',
   onReferenceChange,
+  issueDateOverride = '',
+  onIssueDateOverrideChange,
 }) {
+  // Date du devis : rarement modifiée, donc repliée derrière un simple lien.
+  const [issueDateOpen, setIssueDateOpen] = useState(Boolean(issueDateOverride));
   const { user, initializing: authInitializing, isConfigured: firebaseConfigured } =
     useFirebaseAuth();
 
@@ -943,6 +947,46 @@ export default function ClientForm({
             <p className="mt-1.5 text-xs text-slate-400">
               Liée à ce devis (et non à la fiche client).
             </p>
+            {onIssueDateOverrideChange ? (
+              issueDateOpen || issueDateOverride ? (
+                <div className="mt-3">
+                  <label htmlFor="issueDateOverride" className={labelClasses}>
+                    Date du devis
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      id="issueDateOverride"
+                      name="issueDateOverride"
+                      type="date"
+                      value={issueDateOverride}
+                      onChange={(event) => onIssueDateOverrideChange(event.target.value)}
+                      className={`${inputClasses} sm:max-w-xs`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onIssueDateOverrideChange('');
+                        setIssueDateOpen(false);
+                      }}
+                      className="text-xs font-semibold text-slate-500 underline-offset-2 hover:underline"
+                    >
+                      Revenir à la date du jour
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-400">
+                    Le numéro et la validité du devis suivent cette date.
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIssueDateOpen(true)}
+                  className="mt-2 text-xs font-semibold text-slate-500 underline-offset-2 hover:underline"
+                >
+                  Changer la date du devis
+                </button>
+              )
+            ) : null}
           </div>
 
           <div className="my-4 h-px w-full bg-slate-100" />

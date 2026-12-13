@@ -46,6 +46,7 @@ import {
 } from '@/lib/quote-delivery-upload';
 import { duplicateQuote, getQuoteById, saveQuoteDraft } from '@/lib/firebase/quotes';
 import { isQuoteSigned } from '@/lib/quote-signature';
+import { resolveIssuanceDate } from '@/lib/quote-issue-date.mjs';
 import {
   ArrowLeft,
   AlertTriangle,
@@ -394,6 +395,8 @@ export default function HomePageClient() {
   const [tvaRate, setTvaRate] = useState(DEFAULT_TVA_RATE);
   const [quoteSettings, setQuoteSettings] = useState(() => getDefaultQuoteSettings());
   const [quoteReference, setQuoteReference] = useState('');
+  // Date du devis choisie à la main (« AAAA-MM-JJ »), rare ; vide = date du jour.
+  const [issueDateOverride, setIssueDateOverride] = useState('');
   const [draftRestored, setDraftRestored] = useState(false);
   // Variantes de configuration. La variante ACTIVE est éditée via le tampon vif
   // (cartItems / tvaRate / quoteSettings) ; `variants` mémorise toutes les variantes.
@@ -552,6 +555,7 @@ export default function HomePageClient() {
       if (Number.isFinite(Number(draft.tvaRate))) setTvaRate(Number(draft.tvaRate));
       if (draft.quoteSettings) setQuoteSettings(normalizeQuoteSettings(draft.quoteSettings));
       if (typeof draft.quoteReference === 'string') setQuoteReference(draft.quoteReference);
+      if (typeof draft.issueDateOverride === 'string') setIssueDateOverride(draft.issueDateOverride);
       if (
         draft.variantsMode === true &&
         Array.isArray(draft.variants) &&
@@ -591,6 +595,7 @@ export default function HomePageClient() {
             tvaRate,
             quoteSettings,
             quoteReference,
+            issueDateOverride,
             currentStep,
             variantsMode,
             variants: materializedVariants,
@@ -611,6 +616,7 @@ export default function HomePageClient() {
     tvaRate,
     quoteSettings,
     quoteReference,
+    issueDateOverride,
     currentStep,
     variantsMode,
     materializedVariants,
@@ -647,6 +653,7 @@ export default function HomePageClient() {
     setTvaRate(DEFAULT_TVA_RATE);
     setQuoteSettings(getDefaultQuoteSettings());
     setQuoteReference('');
+    setIssueDateOverride('');
     setVariantsMode(false);
     setVariants([]);
     setActiveVariantId('');
@@ -713,6 +720,7 @@ export default function HomePageClient() {
         payload.clientData?.referenceDevis ||
         ''
     );
+    setIssueDateOverride(payload.issueDateOverride || '');
 
     const hasVariants =
       payload.variantsMode === true &&
@@ -1225,6 +1233,7 @@ export default function HomePageClient() {
         tvaRate,
         quoteSettings,
         reference: quoteReference,
+        issueDateOverride,
         variantsMode,
         variants: materializedVariants,
         activeVariantId,
@@ -1325,7 +1334,11 @@ export default function HomePageClient() {
       // pour que le PDF téléchargé porte le même numéro que celui envoyé au client.
       const pdfOptions = savedQuote
         ? getQuotePdfOptions(savedQuote)
-        : { reference: quoteReference, insurance: companyInsurance };
+        : {
+            reference: quoteReference,
+            issueDate: issueDateOverride ? resolveIssuanceDate(issueDateOverride) : undefined,
+            insurance: companyInsurance,
+          };
 
       if (variantsMode && materializedVariants.length > 1) {
         await generateMultiVariantQuotePDF(effectiveClientData, materializedVariants, pdfOptions);
@@ -1350,7 +1363,12 @@ export default function HomePageClient() {
    * Renvoie le document (blob) à afficher.
    */
   const handleBuildPreviewPdf = async () => {
-    const previewOptions = { reference: quoteReference, insurance: companyInsurance, preview: true };
+    const previewOptions = {
+      reference: quoteReference,
+      issueDate: issueDateOverride ? resolveIssuanceDate(issueDateOverride) : undefined,
+      insurance: companyInsurance,
+      preview: true,
+    };
     if (variantsMode && materializedVariants.length > 1) {
       return buildMultiVariantQuotePdfDocument(clientData, materializedVariants, previewOptions);
     }
@@ -1787,6 +1805,8 @@ export default function HomePageClient() {
           initialData={clientData}
           reference={quoteReference}
           onReferenceChange={setQuoteReference}
+          issueDateOverride={issueDateOverride}
+          onIssueDateOverrideChange={setIssueDateOverride}
         />
       )}
 
