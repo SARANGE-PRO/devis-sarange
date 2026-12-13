@@ -1,5 +1,6 @@
 'use client';
 
+import { financesQuoteUrl } from '@/lib/finances-link.mjs';
 import Link from 'next/link';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -591,6 +592,18 @@ function QuoteCard({
               <ExternalLink size={14} />
               Ouvrir le devis signé
             </button>
+          )}
+          {isSigned && getQuoteNumber(quote) && (
+            <a
+              href={financesQuoteUrl(getQuoteNumber(quote))}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-orange-300 hover:text-orange-700"
+              title="Bon de commande, acomptes et facture de ce devis dans SARANGE Finances"
+            >
+              <ExternalLink size={14} />
+              Voir dans Finances
+            </a>
           )}
           {!completionWorkflow.sessionId && (
             <button

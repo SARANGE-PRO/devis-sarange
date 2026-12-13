@@ -1,5 +1,6 @@
 'use client';
 
+import { financesQuoteUrl } from '@/lib/finances-link.mjs';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -17,9 +18,8 @@ import {
 } from 'lucide-react';
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
 
-// La Compta (export Sage) est volontairement absente du menu principal :
-// fonctionnalité de niche réservée au poste comptable, accessible par le lien
-// discret du pied de sidebar (ou l'URL /compta).
+// La facturation se fait dans SARANGE Finances (lien discret du pied de sidebar) :
+// l'export Sage (/compta) est remplacé et y renvoie.
 const menuItems = [
   { icon: FilePlus,   label: 'Nouveau devis',      href: '/' },
   { icon: FolderOpen, label: 'Mes devis',           href: '/devis' },
@@ -101,22 +101,18 @@ export default function Sidebar() {
               : 'Connexion cloud indisponible.'}
           </div>
         )}
-        {/* Accès discret à l'export Sage : poste comptable uniquement. */}
+        {/* Accès discret à SARANGE Finances (facturation), qui remplace l'export Sage. */}
         <div className="mt-3 flex items-center justify-center gap-2 text-[10px]">
           <span className="text-slate-300">v1.0 — Sarange 2026</span>
           <span className="text-slate-200">·</span>
-          <Link
-            href="/compta"
-            title="Export des devis vers Sage 50 (poste comptable)"
-            className={`flex items-center gap-1 transition-colors ${
-              pathname === '/compta'
-                ? 'font-semibold text-orange-500'
-                : 'text-slate-300 hover:text-slate-500'
-            }`}
+<a
+            href={financesQuoteUrl()}
+            title="Factures, acomptes et encaissements : SARANGE Finances"
+            className="flex items-center gap-1 text-slate-300 transition-colors hover:text-slate-500"
           >
             <Calculator size={10} />
-            Compta
-          </Link>
+            Finances
+          </a>
           {/* Accès discrets réservés aux administrateurs, icône seule, sans
               libellé : demandes de devis reçues par e-mail (/demande) et suivi
               des commissions (/commissions). Invisibles pour les autres comptes. */}
