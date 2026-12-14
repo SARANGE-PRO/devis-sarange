@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { getMonoSendContent, resolveSentVariantId, signedVariantFields } from '../lib/signed-variant.mjs';
+import {
+  EMPTY_OPTION_MESSAGE,
+  NO_OPTION_MESSAGE,
+  getMonoSendContent,
+  resolveSentVariantId,
+  signedVariantFields,
+} from '../lib/signed-variant.mjs';
 import { signedTotalTTCCentsOf } from '../lib/invoicing-freeze.mjs';
 
 const run = (name, fn) => {
@@ -39,6 +45,7 @@ run('envoi depuis « Mes devis » : jamais les lignes périmées de la racine', 
     cartItems: [],
     tvaRate: 10,
     quoteSettings: null,
+    blockedMessage: null,
   });
   const single = { ...payload, variants: [standard], activeVariantId: 'v1' };
   const content = getMonoSendContent(single, single.variants);
@@ -56,6 +63,31 @@ run('devis sans options : les champs racine tels quels, TVA 0 % conservée', () 
   assert.equal(content.cartItems, stale);
   assert.equal(content.tvaRate, 0);
   assert.equal(getMonoSendContent({}, []).tvaRate, 10, 'TVA absente : 10 % comme avant');
+});
+
+run('devis à options sans aucune option : envoi et PDF refusés, ni lignes périmées ni PDF vide', () => {
+  // getQuoteVariants renvoie alors une option virtuelle tirée de la racine.
+  const noOption = { variantsMode: true, variants: [], cartItems: stale, tvaRate: 20 };
+  const content = getMonoSendContent(noOption, [{ id: 'var-1', cartItems: stale, tvaRate: 20 }]);
+  assert.equal(content.blockedMessage, NO_OPTION_MESSAGE);
+  assert.deepEqual(content.cartItems, [], 'jamais les lignes périmées de la racine');
+  assert.equal(content.sentVariantId, null);
+  assert.equal(content.multiple, false);
+  // Racine déjà nettoyée (lib/stale-root-fields.mjs) : même refus.
+  assert.equal(getMonoSendContent({ variantsMode: true, variants: [] }, [{ id: 'var-1' }]).blockedMessage, NO_OPTION_MESSAGE);
+});
+
+run('devis à une seule option sans ligne : envoi et PDF refusés', () => {
+  const emptyOption = { id: 'v1', name: 'Standard', cartItems: [], tvaRate: 10 };
+  const single = { variantsMode: true, variants: [emptyOption], cartItems: stale };
+  assert.equal(getMonoSendContent(single, single.variants).blockedMessage, EMPTY_OPTION_MESSAGE);
+  const missing = { variantsMode: true, variants: [{ id: 'v1' }] };
+  assert.equal(getMonoSendContent(missing, missing.variants).blockedMessage, EMPTY_OPTION_MESSAGE);
+  // Cas autorisés : rien de bloqué.
+  assert.equal(getMonoSendContent({ ...payload, variants: [standard] }, [standard]).blockedMessage, null);
+  assert.equal(getMonoSendContent(payload, payload.variants).blockedMessage, null);
+  assert.equal(getMonoSendContent({ cartItems: stale }, []).blockedMessage, null);
+  assert.notEqual(NO_OPTION_MESSAGE, EMPTY_OPTION_MESSAGE);
 });
 
 run('signature multi-options : option choisie, nom et TTC', () => {

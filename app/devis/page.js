@@ -1064,12 +1064,19 @@ export default function SavedQuotesPage() {
       return;
     }
 
+    // Devis à options : le contenu des options, jamais les lignes restées à
+    // la racine du payload (anciens enregistrements), voir lib/signed-variant.mjs.
+    // Aucune option, ou option sans ligne : pas de PDF vide.
+    const variants = getQuoteVariants(quote.payload || {});
+    const content = getMonoSendContent(quote.payload, variants);
+    if (content.blockedMessage) {
+      setActionMessage('');
+      setActionError(content.blockedMessage);
+      return;
+    }
+
     setActionId(quote.id); setActionKind('pdf'); setActionError(''); setActionMessage('');
     try {
-      // Devis à options : le contenu des options, jamais les lignes restées à
-      // la racine du payload (anciens enregistrements), voir lib/signed-variant.mjs.
-      const variants = getQuoteVariants(quote.payload || {});
-      const content = getMonoSendContent(quote.payload, variants);
       if (content.multiple) {
         await generateMultiVariantQuotePDF(quote.payload?.clientData || null, variants, getQuotePdfOptions(quote));
       } else {
@@ -1110,6 +1117,12 @@ export default function SavedQuotesPage() {
     // facturation. Plusieurs options : PDF comparatif et PDF signable par
     // option, préparés seulement dans le devis ouvert.
     const content = getMonoSendContent(quote.payload, getQuoteVariants(quote.payload || {}));
+    // Aucune option, ou option sans ligne : le PDF partirait vide.
+    if (content.blockedMessage) {
+      setActionMessage('');
+      setActionError(content.blockedMessage);
+      return;
+    }
     if (content.multiple) {
       setActionError(
         "Devis à plusieurs options : ouvrez-le pour l'envoyer, le client choisira son option à la signature."
