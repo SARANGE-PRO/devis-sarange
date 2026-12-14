@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { isUntouchedDraft, STALE_ROOT_FIELDS, staleRootFieldsToPurge } from '../lib/stale-root-fields.mjs';
+import {
+  ABANDONED_VARIANT_FIELDS,
+  abandonedVariantFieldsToPurge,
+  isUntouchedDraft,
+  STALE_ROOT_FIELDS,
+  staleRootFieldsToPurge,
+} from '../lib/stale-root-fields.mjs';
 
 const run = (name, fn) => {
   try {
@@ -118,6 +124,105 @@ run('brouillon nettoyé puis repassé sans options : le contenu de l’option re
   assert.deepEqual(saved.cartItems, [{ id: 'a' }]);
   assert.equal(saved.tvaRate, 5.5);
   assert.deepEqual(saved.quoteSettings, {});
+});
+
+// ─── Devis repassé sans options ─────────────────────────────────────────────
+
+// Brouillon à deux options, déjà nettoyé (aucun champ racine).
+const variantsDraft = () => ({
+  status: 'draft',
+  payload: {
+    variantsMode: true,
+    activeVariantId: 'v2',
+    variants: [
+      { id: 'v1', name: 'Variante A', cartItems: [{ id: 'a' }], tvaRate: 5.5, quoteSettings: {} },
+      { id: 'v2', name: 'Variante B', cartItems: [{ id: 'b' }], tvaRate: 10, quoteSettings: { discountPercent: 5 } },
+    ],
+    clientData: { nom: 'X' },
+  },
+  signatureWorkflow: { status: 'draft' },
+});
+// L'option B reste seule : elle repasse dans le devis classique.
+const monoFromB = { cartItems: [{ id: 'b' }], tvaRate: 10, quoteSettings: { discountPercent: 5 }, clientData: { nom: 'X' } };
+
+run('repassé sans options (variantsMode: false explicite) : les champs de variantes sont retirés, le contenu reste', () => {
+  const quote = variantsDraft();
+  const purge = abandonedVariantFieldsToPurge({ storedQuote: quote, requestedVariantsMode: false, nextPayload: monoFromB });
+  assert.deepEqual(purge, ['variantsMode', 'variants', 'activeVariantId']);
+  assert.deepEqual(ABANDONED_VARIANT_FIELDS, purge);
+  const saved = firestoreMerge(quote.payload, monoFromB, purge);
+  assert.deepEqual(saved, monoFromB);
+});
+
+run('variantsMode absent de l’enregistrement : rien n’est retiré', () => {
+  for (const requestedVariantsMode of [undefined, null, 0, '', 'false']) {
+    assert.deepEqual(
+      abandonedVariantFieldsToPurge({ storedQuote: variantsDraft(), requestedVariantsMode, nextPayload: monoFromB }),
+      [],
+      String(requestedVariantsMode)
+    );
+  }
+});
+
+run('devis toujours à options : rien n’est retiré', () => {
+  assert.deepEqual(
+    abandonedVariantFieldsToPurge({ storedQuote: variantsDraft(), requestedVariantsMode: true, nextPayload: variantsPayload }),
+    []
+  );
+  // Incohérence (false demandé mais payload à variantes) : on ne touche à rien.
+  assert.deepEqual(
+    abandonedVariantFieldsToPurge({ storedQuote: variantsDraft(), requestedVariantsMode: false, nextPayload: variantsPayload }),
+    []
+  );
+});
+
+run('contenu sans options vide : rien n’est retiré (les options restent)', () => {
+  for (const nextPayload of [{ cartItems: [] }, {}, null]) {
+    assert.deepEqual(abandonedVariantFieldsToPurge({ storedQuote: variantsDraft(), requestedVariantsMode: false, nextPayload }), []);
+  }
+});
+
+run('devis en base sans options : rien n’est retiré', () => {
+  const mono = { status: 'draft', payload: { ...monoFromB } };
+  assert.deepEqual(abandonedVariantFieldsToPurge({ storedQuote: mono, requestedVariantsMode: false, nextPayload: monoFromB }), []);
+  const stray = { status: 'draft', payload: { ...monoFromB, variants: [{ id: 'v1' }] } };
+  assert.deepEqual(abandonedVariantFieldsToPurge({ storedQuote: stray, requestedVariantsMode: false, nextPayload: monoFromB }), []);
+  // Copie d'un devis (duplicateQuote) : nouveau document, rien en base.
+  assert.deepEqual(abandonedVariantFieldsToPurge({ storedQuote: null, requestedVariantsMode: false, nextPayload: monoFromB }), []);
+});
+
+run('devis signé (verrouillé) : rien n’est retiré', () => {
+  const signed = [
+    { ...variantsDraft(), signatureWorkflow: { status: 'signed', signedAt: '2026-12-02', sessionId: 'qs_1' } },
+    { ...variantsDraft(), status: 'signed', signatureWorkflow: undefined },
+    { ...variantsDraft(), signatureWorkflow: { signedAt: '2026-12-02' } },
+  ];
+  for (const quote of signed) {
+    assert.deepEqual(abandonedVariantFieldsToPurge({ storedQuote: quote, requestedVariantsMode: false, nextPayload: monoFromB }), []);
+  }
+});
+
+run('devis facturé (invoicingSigned) : rien n’est retiré', () => {
+  const quote = { ...variantsDraft(), invoicingSigned: { v: 1, matchesSignedTotal: true } };
+  assert.deepEqual(abandonedVariantFieldsToPurge({ storedQuote: quote, requestedVariantsMode: false, nextPayload: monoFromB }), []);
+});
+
+run('devis envoyé non signé, modifié sans options : les champs de variantes sont retirés', () => {
+  const quote = { ...variantsDraft(), status: 'sent', signatureWorkflow: { status: 'sent', sessionId: 'qs_1' } };
+  assert.deepEqual(
+    abandonedVariantFieldsToPurge({ storedQuote: quote, requestedVariantsMode: false, nextPayload: monoFromB }),
+    ['variantsMode', 'variants', 'activeVariantId']
+  );
+});
+
+run('enregistrement partiel (relance, statut, liste « Mes devis ») : rien n’est retiré', () => {
+  const quote = variantsDraft();
+  // Ces écritures ne passent pas par saveQuoteDraft : ni variantsMode ni payload.
+  for (const partial of [{ followUpExclusion: { reason: 'x' } }, { status: 'sent' }, { comptaExport: { exportId: 'e1' } }]) {
+    assert.deepEqual(abandonedVariantFieldsToPurge({ storedQuote: quote, nextPayload: partial.payload }), []);
+    const saved = firestoreMerge(quote, partial);
+    assert.deepEqual(saved.payload, quote.payload);
+  }
 });
 
 run('aucune modification des devis existants : le devis lu n’est pas touché', () => {
