@@ -103,3 +103,103 @@ const empty = invoicingPatchFor({ id: 'q0', payload: { cartItems: [] } }, buildI
 assert.equal(empty.patch, null);
 
 console.log('invoicing-freeze.test.mjs : OK');
+
+// --- Conditions de prix du jour de la signature --------------------------------
+// Le catalogue du compte (coefficient produit, tarif de pose) n'est pas celui
+// par défaut : le calcul serveur par défaut tombe à côté du TTC signé, celui
+// aux conditions du compte retombe au centime et c'est lui qui est figé.
+const { runWithCatalogue } = await import('../lib/catalogue-scope.js');
+const { getCataloguePricing } = await import('../lib/catalogue-pricing.js');
+const { getCatalogueCoefficients } = await import('../lib/catalogue-coefficients.js');
+const compte = { id: 'compte', catalogue: { coefficients: { 'fenetre-2v': 1.1 }, pricing: { posePrices: { menuiserie: 280 } } } };
+const defaut = { id: 'defaut', catalogue: {} };
+const accountTotal = Object.values(buildInvoicingSnapshot({ ...mono, quoteIssuedAt: '' }, compte).variants)[0].totalTTCCents;
+assert.notEqual(accountTotal, total, 'le catalogue du compte change le prix');
+assert.equal(getCataloguePricing().posePrices.menuiserie, 250, 'catalogue par défaut remis après le calcul');
+assert.deepEqual(getCatalogueCoefficients(), {}, 'coefficients par défaut remis après le calcul');
+// Un calcul à la fois : ni imbriqué, ni asynchrone ; catalogue remis même après une erreur.
+assert.throws(() => runWithCatalogue(compte.catalogue, () => { throw new Error('calcul'); }), /calcul/);
+assert.equal(getCataloguePricing().posePrices.menuiserie, 250, 'remis même après une erreur');
+assert.throws(() => runWithCatalogue(compte.catalogue, () => runWithCatalogue(defaut.catalogue, () => 1)), /imbriqué/);
+assert.throws(() => runWithCatalogue(compte.catalogue, async () => 1), /asynchrone/);
+assert.equal(runWithCatalogue(compte.catalogue, () => getCataloguePricing().posePrices.menuiserie), 280);
+assert.equal(getCataloguePricing().posePrices.menuiserie, 250);
+
+const signedOnAccount = { ...mono, status: 'signed', signatureWorkflow: { status: 'signed', sessionId: 'sess-9', totalTTC: accountTotal / 100 } };
+// Le compte retombe sur le TTC signé : figé, et ses lignes deviennent `invoicing`.
+const onAccount = invoicingPatchFor(signedOnAccount, buildInvoicingSnapshot, { now: NOW, conditions: [compte, defaut] });
+assert.equal(onAccount.patch.invoicingSigned.conditions, 'compte');
+assert.equal(onAccount.patch.invoicingSigned.matchesSignedTotal, true);
+assert.equal(onAccount.patch.invoicing.conditions, 'compte');
+assert.equal(onAccount.patch.invoicing.computedBy, 'serveur');
+assert.equal(onAccount.signedCheck.matched, true);
+assert.deepEqual(onAccount.signedCheck.attempts.map((attempt) => attempt.gapCents), [0]);
+// Défaut d'abord : l'écart est vu, puis le compte retombe.
+const viaDefault = invoicingPatchFor(signedOnAccount, buildInvoicingSnapshot, { now: NOW, conditions: [defaut, compte] });
+assert.equal(viaDefault.patch.invoicingSigned.conditions, 'compte');
+assert.deepEqual(viaDefault.signedCheck.attempts.map((attempt) => attempt.conditions), ['defaut', 'compte']);
+assert.equal(viaDefault.signedCheck.attempts[0].gapCents, total - accountTotal);
+assert.equal(viaDefault.signedCheck.attempts[0].matches, false);
+// Aucune condition ne retombe : rien de figé, l'écart de chaque essai est rendu.
+const offTotal = { ...signedOnAccount, signatureWorkflow: { ...signedOnAccount.signatureWorkflow, totalTTC: 1234.56 } };
+const nowhere = invoicingPatchFor(offTotal, buildInvoicingSnapshot, { now: NOW, conditions: [compte, defaut] });
+assert.equal(nowhere.patch.invoicingSigned, undefined);
+assert.equal(nowhere.signedCheck.matched, false);
+assert.deepEqual(nowhere.signedCheck.attempts.map((attempt) => attempt.gapCents), [accountTotal - 123456, total - 123456]);
+assert.equal(nowhere.patch.invoicing.conditions, 'compte', 'sans calcul du poste : calcul serveur, premier catalogue');
+
+// Lignes calculées par un POSTE (champ `invoicing`).
+const posteInvoicing = { ...buildInvoicingSnapshot({ ...mono, quoteIssuedAt: '' }, compte), computedBy: 'poste' };
+delete posteInvoicing.conditions;
+const enregistrement = { id: 'enregistrement', snapshot: posteInvoicing };
+// Elles retombent : figées, avant le catalogue du compte, et le devis les garde.
+const fromSaved = invoicingPatchFor({ ...signedOnAccount, invoicing: posteInvoicing }, buildInvoicingSnapshot, { now: NOW, conditions: [enregistrement, compte, defaut] });
+assert.equal(fromSaved.patch.invoicingSigned.conditions, 'enregistrement');
+assert.equal(fromSaved.patch.invoicingSigned.matchesSignedTotal, true);
+assert.equal(fromSaved.patch.invoicing, undefined, 'le calcul du poste reste sur le devis');
+assert.equal(fromSaved.invoicing, posteInvoicing);
+assert.equal(fromSaved.signedCheck.attempts.length, 1);
+// Ni elles ni le serveur ne retombent : le calcul du poste n'est JAMAIS écrasé.
+const kept = invoicingPatchFor({ ...offTotal, invoicing: posteInvoicing }, buildInvoicingSnapshot, { now: NOW, conditions: [enregistrement, compte, defaut] });
+assert.equal(kept.patch, null, 'rien à écrire');
+assert.equal(kept.invoicing, posteInvoicing);
+assert.equal(kept.signedCheck.matched, false);
+assert.deepEqual(kept.signedCheck.attempts.map((attempt) => attempt.conditions), ['enregistrement', 'compte', 'defaut']);
+// Elles ne retombent pas mais le compte si : le calcul vérifié remplace celui du poste.
+const stalePoste = { ...posteInvoicing, variants: Object.fromEntries(Object.entries(posteInvoicing.variants).map(([id, variant]) => [id, { ...variant, totalTTCCents: variant.totalTTCCents + 500 }])) };
+const replaced = invoicingPatchFor({ ...signedOnAccount, invoicing: stalePoste }, buildInvoicingSnapshot, { now: NOW, conditions: [{ id: 'enregistrement', snapshot: stalePoste }, compte, defaut] });
+assert.equal(replaced.patch.invoicingSigned.conditions, 'compte');
+assert.equal(replaced.patch.invoicing.conditions, 'compte');
+// Devis non signé : le calcul du poste n'est pas remplacé par un calcul serveur.
+assert.equal(invoicingPatchFor({ ...mono, invoicing: posteInvoicing }, buildInvoicingSnapshot, { now: NOW, conditions: [compte] }).patch, null);
+// Un ancien calcul SERVEUR, lui, est remis à jour.
+const serverOld = { ...posteInvoicing, computedBy: 'serveur' };
+assert.ok(invoicingPatchFor({ ...mono, invoicing: serverOld }, buildInvoicingSnapshot, { now: NOW, conditions: [compte] }).patch.invoicing);
+// À la signature, sans aucune condition qui retombe : la première est figée, signalée.
+const atSigNowhere = invoicingPatchFor(offTotal, buildInvoicingSnapshot, { atSignature: true, now: NOW, conditions: [compte, defaut] });
+assert.equal(atSigNowhere.patch.invoicingSigned.conditions, 'compte');
+assert.equal(atSigNowhere.patch.invoicingSigned.matchesSignedTotal, false);
+
+console.log('invoicing-freeze.test.mjs (conditions) : OK');
+
+// --- Chargement des conditions (lib/invoicing-conditions.js) -------------------
+const { loadPricingConditions, ownerUidOfQuoteRef } = await import('../lib/invoicing-conditions.js');
+const refOf = (uid) => ({ id: 'q1', parent: { id: 'quotes', parent: { id: uid, parent: { id: 'users' } } } });
+let reads = 0;
+const fakeDb = { doc: (path) => ({ get: async () => { reads += 1; return path === 'users/u1/catalogue/config' ? { exists: true, data: () => compte.catalogue } : { exists: false }; } }) };
+assert.equal(ownerUidOfQuoteRef(refOf('u1')), 'u1');
+assert.equal(ownerUidOfQuoteRef({ parent: { parent: null } }), '');
+const cache = new Map();
+const loaded = await loadPricingConditions(fakeDb, refOf('u1'), { catalogueSnapshot: { catalogue: { pricing: { obPrice: 35 } } }, invoicing: posteInvoicing }, { catalogueCache: cache });
+assert.deepEqual(loaded.map((condition) => condition.id), ['devis', 'enregistrement', 'compte', 'defaut'], 'ordre des essais');
+assert.equal(loaded[1].snapshot, posteInvoicing);
+// Ancien calcul serveur : ce ne sont pas des lignes du poste.
+assert.ok(!(await loadPricingConditions(fakeDb, refOf('u1'), { invoicing: { ...posteInvoicing, computedBy: 'serveur' } }, { catalogueCache: cache })).some((condition) => condition.id === 'enregistrement'));
+await loadPricingConditions(fakeDb, refOf('u1'), {}, { catalogueCache: cache });
+assert.equal(reads, 1, 'catalogue du compte lu une fois');
+// Catalogue du devis identique à celui du compte : un seul essai.
+const same = await loadPricingConditions(fakeDb, refOf('u1'), { catalogueSnapshot: { catalogue: compte.catalogue } });
+assert.deepEqual(same.map((condition) => condition.id), ['devis', 'defaut']);
+// Compte sans catalogue enregistré (= défaut) : défaut seul.
+assert.deepEqual((await loadPricingConditions(fakeDb, refOf('u2'), {})).map((condition) => condition.id), ['defaut']);
+console.log('invoicing-freeze.test.mjs (chargement) : OK');

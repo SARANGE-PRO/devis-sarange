@@ -17,7 +17,7 @@ const {
   partnerProductWasteEntries,
   sanitizePartnerProductsInput,
 } = await import('../lib/partner/partner-products.mjs');
-const { applyOfficeCatalogue, priceOfficeProduct } = await import('../lib/partner/partner-office-products.mjs');
+const { priceOfficeProduct, priceOfficeProductsWith } = await import('../lib/partner/partner-office-products.mjs');
 const { computePartnerDossier, sanitizePartnerDossierInput, toPartnerView } = await import('../lib/partner/partner-pricing.mjs');
 const { buildPartnerCartItems, computePartnerEvacuation, pdfTotalsMatch } = await import('../lib/partner/partner-quote.mjs');
 const { buildPartnerDrawingItem } = await import('../lib/partner/partner-volet-drawing.mjs');
@@ -54,8 +54,8 @@ const model = {
   accessoryCosts: Object.fromEntries(tarif.accessories.map((entry) => [entry.id, 5])),
 };
 
-// Catalogue du bureau par défaut (aucun réglage) pour les tests de prix.
-applyOfficeCatalogue(null);
+// Catalogue du bureau par défaut (aucun réglage) pour les tests de prix :
+// c'est l'état du serveur en dehors de tout calcul sous catalogue.
 
 const priced = (raw) => sanitizePartnerProductsInput(raw).map((product) => priceOfficeProduct(product));
 
@@ -99,10 +99,13 @@ run('prix du bureau : même calcul que le sélecteur, catalogue appliqué, hors 
   assert.match(bico.designation, /G200/);
 
   // Coefficient de hausse du catalogue du bureau : appliqué au prix partenaire.
-  applyOfficeCatalogue({ coefficients: { 'fenetre-2v': 1.1 } });
-  const [hausse] = priced([{ productId: 'fenetre-2v', widthMm: 1200, heightMm: 1250, quantity: 2, ob: true }]);
+  const [hausse] = priceOfficeProductsWith(
+    { coefficients: { 'fenetre-2v': 1.1 } },
+    sanitizePartnerProductsInput([{ productId: 'fenetre-2v', widthMm: 1200, heightMm: 1250, quantity: 2, ob: true }])
+  );
   assert.ok(hausse.officeUnitHt > fenetre.officeUnitHt);
-  applyOfficeCatalogue(null);
+  // Le catalogue du bureau ne reste pas en place après le calcul.
+  assert.equal(priced([{ productId: 'fenetre-2v', widthMm: 1200, heightMm: 1250, quantity: 2, ob: true }])[0].officeUnitHt, fenetre.officeUnitHt);
 
   const [horsGrille, sansCotes] = priced([
     { productId: 'fenetre-1v', widthMm: 3000, heightMm: 1250, quantity: 1 },

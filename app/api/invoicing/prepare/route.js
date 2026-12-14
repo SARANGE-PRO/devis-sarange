@@ -11,7 +11,9 @@ export const runtime = 'nodejs';
  * (sarange-finances) avec la session de l'utilisateur : calcule les lignes
  * facturables du devis et les écrit sur le devis (`invoicing`, et
  * `invoicingSigned` pour un devis signé dont les lignes retombent sur le TTC
- * signé). Réservé aux comptes de l'application interne (pas aux partenaires).
+ * signé, calculées aux conditions de prix du jour de la signature : voir
+ * lib/invoicing-conditions.js). Réservé aux comptes de l'application interne
+ * (pas aux partenaires).
  */
 export async function POST(request) {
   try {
@@ -24,6 +26,9 @@ export async function POST(request) {
       quoteNumber: result.quoteNumber,
       ready: variants.some((variant) => variant.valid && variant.lines > 0),
       signedFrozen: Boolean(result.invoicingSigned?.v && result.invoicingSigned.matchesSignedTotal !== false),
+      // Devis signé à figer : TTC signé et écart de chaque essai de conditions
+      // de prix (catalogue du devis, du compte, par défaut), en centimes.
+      signedCheck: result.signedCheck || null,
       variants,
     });
   } catch (error) {
