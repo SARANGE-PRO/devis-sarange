@@ -89,6 +89,37 @@ run('devis facturé (invoicingSigned) : rien n’est retiré', () => {
   assert.deepEqual(staleRootFieldsToPurge({ storedQuote: quote, nextPayload: variantsPayload }), []);
 });
 
+// Écriture en fusion de Firestore (setDoc merge) : les objets sont fusionnés
+// champ par champ, les tableaux remplacés, les champs absents conservés.
+const firestoreMerge = (stored, update, deleted = []) => {
+  const result = { ...stored };
+  for (const [key, value] of Object.entries(update)) {
+    result[key] =
+      value && typeof value === 'object' && !Array.isArray(value) && stored?.[key] && typeof stored[key] === 'object' && !Array.isArray(stored[key])
+        ? firestoreMerge(stored[key], value)
+        : value;
+  }
+  for (const key of deleted) delete result[key];
+  return result;
+};
+
+run('brouillon nettoyé puis repassé sans options : le contenu de l’option restante est écrit à la racine', () => {
+  const quote = staleDraft();
+  const purge = staleRootFieldsToPurge({ storedQuote: quote, nextPayload: variantsPayload });
+  const cleaned = { ...quote, payload: firestoreMerge(quote.payload, {}, purge) };
+  assert.equal(cleaned.payload.cartItems, undefined);
+
+  // L'éditeur supprime les options jusqu'à la dernière : elle repasse dans le
+  // devis classique (handleDeleteVariant → loadVariantIntoBuffer), enregistré en mono.
+  const only = cleaned.payload.variants[0];
+  const monoPayload = { cartItems: only.cartItems, tvaRate: only.tvaRate, quoteSettings: only.quoteSettings };
+  assert.deepEqual(staleRootFieldsToPurge({ storedQuote: cleaned, nextPayload: monoPayload }), []);
+  const saved = firestoreMerge(cleaned.payload, monoPayload);
+  assert.deepEqual(saved.cartItems, [{ id: 'a' }]);
+  assert.equal(saved.tvaRate, 5.5);
+  assert.deepEqual(saved.quoteSettings, {});
+});
+
 run('aucune modification des devis existants : le devis lu n’est pas touché', () => {
   const quote = staleDraft();
   const before = JSON.stringify(quote);
