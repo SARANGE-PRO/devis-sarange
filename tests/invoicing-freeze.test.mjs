@@ -182,6 +182,34 @@ assert.equal(atSigNowhere.patch.invoicingSigned.matchesSignedTotal, false);
 
 console.log('invoicing-freeze.test.mjs (conditions) : OK');
 
+// --- Devis à variantes envoyé et signé comme un devis simple -------------------
+// Le PDF signé vient des champs racine (ici : une ligne de plus que la variante A).
+const { SENT_CONTENT_VARIANT_ID, sentWithoutVariants } = await import('../lib/invoicing-freeze.mjs');
+const sentRoot = [item('a', 900), item('c', 100)];
+const sentMono = {
+  ...multi,
+  payload: { ...multi.payload, cartItems: sentRoot, tvaRate: 10, quoteSettings: {} },
+};
+const rootTotal = Object.values(buildInvoicingSnapshot({ ...mono, quoteIssuedAt: '', payload: { ...mono.payload, cartItems: sentRoot } }).variants)[0].totalTTCCents;
+const sentSigned = { ...sentMono, signatureWorkflow: { status: 'signed', sessionId: 'sess-r', variantsMode: false, totalTTC: rootTotal / 100 } };
+assert.equal(sentWithoutVariants(sentSigned), true);
+assert.equal(sentWithoutVariants({ ...sentSigned, signatureWorkflow: { ...sentSigned.signatureWorkflow, variantsMode: true } }), false);
+assert.equal(sentWithoutVariants(multiSigned), false, 'variante retenue : pas concerné');
+const sentSnapshot = buildInvoicingSnapshot({ ...sentSigned, quoteIssuedAt: '' });
+assert.deepEqual(Object.keys(sentSnapshot.variants).sort(), [SENT_CONTENT_VARIANT_ID, 'v1', 'v2'].sort());
+const sentFrozen = invoicingPatchFor(sentSigned, buildInvoicingSnapshot, { now: NOW }).patch.invoicingSigned;
+assert.equal(sentFrozen.variantId, SENT_CONTENT_VARIANT_ID, 'contenu envoyé retenu');
+assert.equal(sentFrozen.matchesSignedTotal, true);
+assert.equal(sentFrozen.variants[SENT_CONTENT_VARIANT_ID].lines.length, 2);
+// Sans variante retenue, une variante qui retombe seule au centime est retenue.
+const v2Only = { ...sentSigned, signatureWorkflow: { ...sentSigned.signatureWorkflow, totalTTC: v2Total / 100 } };
+assert.equal(invoicingPatchFor(v2Only, buildInvoicingSnapshot, { now: NOW }).patch.invoicingSigned.variantId, 'v2');
+// Rien ne retombe : rien de figé (reprise).
+assert.equal(invoicingPatchFor({ ...sentSigned, signatureWorkflow: { ...sentSigned.signatureWorkflow, totalTTC: 1 } }, buildInvoicingSnapshot, { now: NOW }).patch.invoicingSigned, undefined);
+// Devis non signé : pas d'entrée « contenu envoyé ».
+assert.equal(buildInvoicingSnapshot({ ...sentMono, quoteIssuedAt: '', signatureWorkflow: {} }).variants[SENT_CONTENT_VARIANT_ID], undefined);
+console.log('invoicing-freeze.test.mjs (envoyé sans variantes) : OK');
+
 // --- Chargement des conditions (lib/invoicing-conditions.js) -------------------
 const { loadPricingConditions, ownerUidOfQuoteRef } = await import('../lib/invoicing-conditions.js');
 const refOf = (uid) => ({ id: 'q1', parent: { id: 'quotes', parent: { id: uid, parent: { id: 'users' } } } });
