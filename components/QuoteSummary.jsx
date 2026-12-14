@@ -121,7 +121,8 @@ const buildDesignationWithDiscount = (baseText, item, pricing) => {
 
 // Même ligne que dans le PDF, affichée à part pour ne jamais se mêler à la
 // désignation éditable.
-// `boxLine` : box domotique proposée une fois par devis (volets radio / solaires).
+// `boxLine` : options des volets (box domotique sous le premier volet solaire,
+// motorisation Somfy sous chaque volet radio), voir lib/box-suggestion.mjs.
 // Désignation affichée et modifiable. Évacuation et recyclage : le détail sous
 // l'intitulé (description, poids, centre), l'intitulé restant fixe.
 const getRecapDesignation = (item, calc, pricing) =>

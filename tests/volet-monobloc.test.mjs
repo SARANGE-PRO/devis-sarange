@@ -105,7 +105,7 @@ run('désignation : manœuvre, coloris s’il diffère, coffre et tablier, ΔR',
     voletMonoblocManoeuvre: 'radio',
     voletMonoblocCouleur: 'Gris 7016',
   });
-  assert.equal(radio[0], 'Volet roulant monobloc intégré – manœuvre radio (télécommande) – coloris Gris 7016');
+  assert.equal(radio[0], 'Volet roulant monobloc intégré – manœuvre radio Cherubini RX Wi-Fi, domotique incluse (application smartphone, compatible assistants vocaux), télécommande fournie, garantie moteur 5 ans – coloris Gris 7016');
 });
 
 run('sous-ligne « volet » : titre seul en 1re ligne, détail dessous', () => {
@@ -116,9 +116,10 @@ run('sous-ligne « volet » : titre seul en 1re ligne, détail dessous', () => {
   });
   const lines = text.split('\n');
   assert.equal(lines[0], 'Volet roulant monobloc intégré');
-  assert.equal(lines[1], 'Manœuvre solaire (sans raccordement) – coloris Noir');
-  assert.ok(lines[2].startsWith('Coffre isolé intégré'));
+  assert.equal(lines[1], 'Manœuvre solaire Gaposa (panneau et batterie intégrés, sans raccordement), télécommande fournie, garantie moteur 5 ans – coloris Noir');
+  assert.equal(lines[2], 'Coffre isolé intégré – tablier aluminium double paroi isolé mousse PU, lames ajourées');
   assert.equal(lines[3], 'ΔR > 0.22 m².K/W');
+  assert.equal(lines.length, 4, 'pas de ligne vide ni de tiret orphelin');
   assert.equal(getVoletMonoblocLineDesignation({ voletMonobloc: false }), '');
 });
 
