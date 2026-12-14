@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import {
   PARTNER_MAX_VARIANTS,
+  partnerPayloadDeletions,
   partnerVariantLetter,
   partnerVariantName,
   pickPartnerVariant,
@@ -82,4 +83,78 @@ run('saisie stockée rejouée à l’identique', () => {
   });
   assert.deepEqual(replay.variants.map((variant) => [variant.id, variant.dossier.withPose]), [['var-1', false], ['var-2', true]]);
   assert.deepEqual(sanitizePartnerVariantsInput(replay).map((variant) => variant.id), ['var-1', 'var-2']);
+});
+
+// ─── Devis partenaire repassé à une seule variante ──────────────────────────
+const DELETE = Symbol('FieldValue.delete');
+
+// Devis partenaire à deux variantes, tel qu'il est en base.
+const partnerMultiQuote = () => ({
+  status: 'draft',
+  partnerQuote: { source: 'partenaire', partnerId: 'p1' },
+  payload: {
+    variantsMode: true,
+    activeVariantId: 'var-1',
+    variants: [
+      { id: 'var-1', name: 'Sans pose', cartItems: [{ id: 'v1' }], tvaRate: 5.5, quoteSettings: {} },
+      { id: 'var-2', name: 'Avec pose', cartItems: [{ id: 'v1' }, { id: 'pose' }], tvaRate: 5.5, quoteSettings: {} },
+    ],
+    clientData: { nom: 'X' },
+  },
+});
+const monoPayload = { cartItems: [{ id: 'v1' }], tvaRate: 5.5, quoteSettings: {}, clientData: { nom: 'X' } };
+const monoInput = { client: {}, dossier: {}, details: {}, variantsMode: false };
+const deletions = (existingQuote, input, payload = monoPayload) =>
+  partnerPayloadDeletions({ existingQuote, input, payload, deleteMarker: DELETE });
+
+run('repassé à une variante (variantsMode: false explicite) : les champs de variantes sont retirés', () => {
+  assert.deepEqual(deletions(partnerMultiQuote(), monoInput), {
+    variantsMode: DELETE,
+    variants: DELETE,
+    activeVariantId: DELETE,
+  });
+});
+
+run('variantsMode absent de la saisie : rien n’est retiré', () => {
+  const { variantsMode, ...withoutFlag } = monoInput;
+  assert.equal(variantsMode, false);
+  assert.deepEqual(deletions(partnerMultiQuote(), withoutFlag), {});
+  assert.deepEqual(deletions(partnerMultiQuote(), { ...withoutFlag, variantsMode: 'false' }), {});
+  assert.deepEqual(deletions(partnerMultiQuote(), null), {});
+});
+
+run('toujours plusieurs variantes : rien n’est retiré', () => {
+  const multiPayload = { ...partnerMultiQuote().payload };
+  assert.deepEqual(deletions(partnerMultiQuote(), { client: {}, variants: [{}, {}] }, multiPayload), {});
+  assert.deepEqual(deletions(partnerMultiQuote(), monoInput, multiPayload), {});
+});
+
+run('contenu vide ou devis en base sans variantes : rien n’est retiré', () => {
+  assert.deepEqual(deletions(partnerMultiQuote(), monoInput, { cartItems: [] }), {});
+  assert.deepEqual(deletions({ status: 'draft', payload: { ...monoPayload } }, monoInput), {});
+  assert.deepEqual(deletions(null, monoInput), {});
+});
+
+run('devis partenaire signé (verrouillé) : rien n’est retiré', () => {
+  const signed = [
+    { ...partnerMultiQuote(), status: 'signed' },
+    { ...partnerMultiQuote(), signatureWorkflow: { status: 'signed', signedAt: '2026-12-02' } },
+    { ...partnerMultiQuote(), signatureWorkflow: { signedAt: '2026-12-02' } },
+  ];
+  for (const quote of signed) assert.deepEqual(deletions(quote, monoInput), {});
+});
+
+run('devis partenaire facturé (invoicingSigned) : rien n’est retiré', () => {
+  assert.deepEqual(deletions({ ...partnerMultiQuote(), invoicingSigned: { v: 1 } }, monoInput), {});
+});
+
+run('enregistrement partiel (prix hors standard rejoué, suivi, commission) : rien n’est retiré', () => {
+  // Recalcul après prix hors standard : saisie rejouée depuis le dossier, sans variantsMode.
+  const replay = storedPartnerInput({ client: {}, input: { dossier: {}, details: {} } });
+  assert.equal(replay.variantsMode, undefined);
+  assert.deepEqual(deletions(partnerMultiQuote(), replay), {});
+  // Suivi et commission : écritures partielles du dossier, sans saisie ni payload.
+  for (const partial of [{ 'followUp.acompte': '2026-12-14' }, { commissionPaidAt: null }]) {
+    assert.deepEqual(deletions(partnerMultiQuote(), partial, partial.payload), {});
+  }
 });

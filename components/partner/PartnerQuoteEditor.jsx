@@ -457,7 +457,9 @@ export default function PartnerQuoteEditor({ user, catalog, quoteId: initialQuot
             ...(variant.id === activeVariantId ? pricingInput : toPricingInput(variant.snapshot)),
           })),
         }
-      : { ...pricingInput, client };
+      : // Une seule variante : dit explicitement au serveur que le devis n'en a
+        // plus, pour qu'il retire les anciennes (lib/partner/partner-variants.mjs).
+        { ...pricingInput, client, variantsMode: false };
 
   const save = async () => {
     const saved = await partnerFetch(user, '/api/partner/quotes', {
