@@ -201,9 +201,16 @@ const sentFrozen = invoicingPatchFor(sentSigned, buildInvoicingSnapshot, { now: 
 assert.equal(sentFrozen.variantId, SENT_CONTENT_VARIANT_ID, 'contenu envoyé retenu');
 assert.equal(sentFrozen.matchesSignedTotal, true);
 assert.equal(sentFrozen.variants[SENT_CONTENT_VARIANT_ID].lines.length, 2);
-// Sans variante retenue, une variante qui retombe seule au centime est retenue.
+// Envoyé sans variantes : une variante qui retombe sur le même montant n'est
+// PAS retenue (son contenu n'est pas forcément celui du PDF signé).
 const v2Only = { ...sentSigned, signatureWorkflow: { ...sentSigned.signatureWorkflow, totalTTC: v2Total / 100 } };
-assert.equal(invoicingPatchFor(v2Only, buildInvoicingSnapshot, { now: NOW }).patch.invoicingSigned.variantId, 'v2');
+assert.equal(invoicingPatchFor(v2Only, buildInvoicingSnapshot, { now: NOW }).patch.invoicingSigned, undefined);
+// Lignes d'un poste sans l'entrée « contenu envoyé » : jamais retenues pour ce devis.
+const posteVariants = { ...buildInvoicingSnapshot({ ...multi, quoteIssuedAt: '', signatureWorkflow: {} }), computedBy: 'poste' };
+assert.equal(signedInvoicingFrom(posteVariants, { ...sentSigned, signatureWorkflow: { ...sentSigned.signatureWorkflow, totalTTC: v2Total / 100 } }), null);
+// Envoyé avec variantes mais sans variante retenue (anciens devis) : celle qui retombe seule au centime.
+const oldMulti = { ...multi, signatureWorkflow: { status: 'signed', sessionId: 'sess-o', variantsMode: true, totalTTC: v2Total / 100 } };
+assert.equal(invoicingPatchFor(oldMulti, buildInvoicingSnapshot, { now: NOW }).patch.invoicingSigned.variantId, 'v2');
 // Rien ne retombe : rien de figé (reprise).
 assert.equal(invoicingPatchFor({ ...sentSigned, signatureWorkflow: { ...sentSigned.signatureWorkflow, totalTTC: 1 } }, buildInvoicingSnapshot, { now: NOW }).patch.invoicingSigned, undefined);
 // Devis non signé : pas d'entrée « contenu envoyé ».

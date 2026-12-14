@@ -295,6 +295,10 @@ const buildModel = (overrides = {}, extraDeps = {}) =>
   assert.equal(withText.lines[1].lineHT, 0);
   assert.equal(withText.lines[1].quantity, 1);
 
+  // Texte saisi dans la ligne (textContent) : c'est lui la désignation, comme sur le PDF.
+  const typed = buildModel({ cartItems: [{ id: 't2', productId: 'text-only', productLabel: 'Texte seul', textContent: '  Intervention comprenant le déplacement.  ' }] });
+  assert.equal(typed.lines[0].designationFull, 'Intervention comprenant le déplacement.');
+
   const withoutText = buildModel({ cartItems, settings: { includeTextOnlyLines: false } });
   assert.equal(withoutText.lines.length, 1, 'ligne texte exclue sur demande');
   assert.equal(withoutText.isValid, true);
