@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 const {
   attachLeadPhotos,
   buildLeadCartItems,
+  RADIO_BOX_NOTE,
   buildLeadQuoteTitle,
   colorStateFromLead,
   leadIncludesPose,
@@ -312,10 +313,29 @@ run('volet seul : grille Volet Filaire, couleur volet, et la box domotique GAPOS
   assert.equal(box.productVariantId, 'box_domotique_gaposa_rollappx');
   assert.equal(box.unitPrice, 179);
   assert.equal(box.hasDimensions, false);
-  // Une fenêtre avec volet radio et box : CHERUBINI.
-  const [, voletRadio, boxRadio] = buildLeadCartItems(project([fenetre({ voletLie: { manoeuvre: 'RADIO' }, extraLines: ['volet-box-domotique'] })]));
-  assert.equal(voletRadio.productId, 'volet-radio');
-  assert.equal(boxRadio.productVariantId, 'box_domotique_cherubini_metahome');
+});
+
+run('box demandée avec des volets radio : pas de ligne METAHome (RX Wi-Fi déjà connecté), une note sur le volet', () => {
+  const radio = buildLeadCartItems(project([fenetre({ voletLie: { manoeuvre: 'RADIO' }, extraLines: ['volet-box-domotique'] })]));
+  assert.equal(radio.length, 2);
+  assert.equal(radio[1].productId, 'volet-radio');
+  assert.ok(radio[1].leadNotes.includes(RADIO_BOX_NOTE));
+  assert.ok(!radio.some((item) => item.productId === 'volet-box-domotique'));
+  const seul = buildLeadCartItems(project([{ familleId: 'volet-roulant', quantity: 1, title: 'Volet roulant, radio', productId: 'volet-radio', colorOptionId: 'blanc', widthMm: 1000, heightMm: 1400, notes: [], extraLines: ['volet-box-domotique'] }]));
+  assert.equal(seul.length, 1);
+  assert.ok(seul[0].leadNotes.includes(RADIO_BOX_NOTE));
+  // Radio et solaire : la box GAPOSA pour le solaire, la note sur le radio.
+  const mixte = buildLeadCartItems(
+    project([
+      fenetre({ voletLie: { manoeuvre: 'RADIO' }, extraLines: ['volet-box-domotique'] }),
+      { familleId: 'volet-roulant', quantity: 1, title: 'Volet roulant, solaire', productId: 'volet-solaire', colorOptionId: 'blanc', widthMm: 1000, heightMm: 1400, notes: [], extraLines: ['volet-box-domotique'] },
+    ])
+  );
+  const boxes = mixte.filter((item) => item.productId === 'volet-box-domotique');
+  assert.equal(boxes.length, 1);
+  assert.equal(boxes[0].productVariantId, 'box_domotique_gaposa_rollappx');
+  assert.ok(mixte[1].leadNotes.includes(RADIO_BOX_NOTE));
+  assert.ok(!mixte[2].leadNotes.includes(RADIO_BOX_NOTE));
 });
 
 run('velux : la ligne libre pre-remplie du configurateur Velux, avec sa reference et sa thermique', () => {
@@ -362,9 +382,9 @@ run('la demande complete fait un devis brouillon valide pour l app, avec son tit
   const record = buildQuoteDraftRecord({ title: buildLeadQuoteTitle(clientData), clientData: { ...clientData, savedClientId: 'client-1' }, cartItems, tvaRate: 10, currentStep: 2, status: 'draft' });
   assert.equal(record.title, 'Site · Marie Martin');
   assert.equal(record.status, 'draft');
-  assert.equal(record.productCount, 3);
+  assert.equal(record.productCount, 2, 'volet radio : pas de ligne box');
   assert.equal(record.clientId, 'client-1');
-  assert.equal(record.payload.cartItems.length, 3);
+  assert.equal(record.payload.cartItems.length, 2);
   assert.equal(record.totalHT, computeQuoteTotals(cartItems, 10).totalHT);
   assert.ok(record.totalHT > 0);
   // Les notes du site survivent à la normalisation du devis.
@@ -379,7 +399,7 @@ run('photos : identifiant du projet sur chaque ligne, rattachement par ligne ou 
     project([
       fenetre({ photoCount: 2, photos: [{ uploadId: lp('a'), name: 'salon.jpg' }, { uploadId: 'pas-un-id' }] }),
       fenetre({ photoCount: 0 }),
-      { familleId: 'volet-roulant', quantity: 1, title: 'Volet', productId: 'volet-radio', colorOptionId: 'blanc', widthMm: 1000, heightMm: 1400, notes: [], extraLines: ['volet-box-domotique'] },
+      { familleId: 'volet-roulant', quantity: 1, title: 'Volet', productId: 'volet-solaire', colorOptionId: 'blanc', widthMm: 1000, heightMm: 1400, notes: [], extraLines: ['volet-box-domotique'] },
     ]),
     { leadId: 'f60ad61c-1154-47a5-a887-fb4397f14ea4' }
   );
