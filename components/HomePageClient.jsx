@@ -1418,6 +1418,11 @@ export default function HomePageClient() {
 
       let pdfDocument;
       let variantsPayload = null;
+      // Devis à options envoyé en une seule (une option) : PDF tiré de cette
+      // option, dont l'id est noté pour la facturation (lib/signed-variant.mjs).
+      // Les lignes de la racine du payload enregistré peuvent être périmées.
+      const monoVariant =
+        variantsMode && materializedVariants.length === 1 ? materializedVariants[0] : null;
 
       if (variantsMode && materializedVariants.length > 1) {
         // Multi-variantes : PDF comparatif (vue client) + PDF mono signable par variante,
@@ -1456,7 +1461,9 @@ export default function HomePageClient() {
         }
       } else {
         // Mono : on réinjecte les images locales (le cloud strippe les data-URLs trop lourdes).
-        const savedCartItems = savedQuote.payload?.cartItems || cartItems || [];
+        const savedCartItems = monoVariant
+          ? monoVariant.cartItems || []
+          : savedQuote.payload?.cartItems || cartItems || [];
         const mergedCartItems = savedCartItems.map((savedItem) => {
           const localItem = cartItems.find((ci) => ci.id === savedItem.id);
           if (localItem?.customImage && !savedItem.customImage) {
@@ -1468,8 +1475,12 @@ export default function HomePageClient() {
         pdfDocument = await buildQuotePdfDocument(
           savedQuote.payload?.clientData || effectiveClientData || null,
           mergedCartItems,
-          savedQuote.payload?.tvaRate ?? tvaRate ?? DEFAULT_TVA_RATE,
-          savedQuote.payload?.quoteSettings || quoteSettings || null,
+          monoVariant
+            ? monoVariant.tvaRate ?? DEFAULT_TVA_RATE
+            : savedQuote.payload?.tvaRate ?? tvaRate ?? DEFAULT_TVA_RATE,
+          monoVariant
+            ? monoVariant.quoteSettings || null
+            : savedQuote.payload?.quoteSettings || quoteSettings || null,
           getQuotePdfOptions(savedQuote)
         );
       }
@@ -1573,6 +1584,7 @@ export default function HomePageClient() {
           }),
           pdfInfo,
           ...(variantsPayload ? { variants: variantsForSend } : {}),
+          ...(monoVariant?.id ? { sentVariantId: monoVariant.id } : {}),
           customSubject: decision.subject || '',
           customMessage: decision.message || '',
           recipients: decision.recipients || [],

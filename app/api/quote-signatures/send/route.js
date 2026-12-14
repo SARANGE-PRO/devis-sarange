@@ -29,6 +29,8 @@ export async function POST(request) {
       pdfUploadId: body?.pdfUploadId,
       pdfInfo: body?.pdfInfo,
       variants: body?.variants,
+      // Devis à options envoyé en une seule : l'option dont le PDF est issu.
+      sentVariantId: body?.sentVariantId,
       customSubject: body?.customSubject,
       customMessage: body?.customMessage,
       extraAttachments: body?.extraAttachments,

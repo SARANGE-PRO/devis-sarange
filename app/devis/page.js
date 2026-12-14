@@ -20,8 +20,9 @@ import {
   subscribeToTrashedQuotes,
   subscribeToUserQuotes,
 } from '@/lib/firebase/quotes';
-import { buildQuotePdfDocument, generateQuotePDF } from '@/lib/pdf-generator';
-import { formatQuoteUpdatedAt } from '@/lib/quote-cloud';
+import { buildQuotePdfDocument, generateMultiVariantQuotePDF, generateQuotePDF } from '@/lib/pdf-generator';
+import { formatQuoteUpdatedAt, getQuoteVariants } from '@/lib/quote-cloud';
+import { getMonoSendContent } from '@/lib/signed-variant.mjs';
 import {
   describeQuoteSendFailure,
   readJsonResponse,
@@ -1065,15 +1066,22 @@ export default function SavedQuotesPage() {
 
     setActionId(quote.id); setActionKind('pdf'); setActionError(''); setActionMessage('');
     try {
-      await generateQuotePDF(
-        quote.payload?.clientData || null,
-        quote.payload?.cartItems || [],
-        // `??` et non `||` : une TVA à 0 % (autoliquidation) est valide et ne doit
-        // pas retomber sur le taux par défaut (10 %).
-        quote.payload?.tvaRate ?? 10,
-        quote.payload?.quoteSettings || null,
-        getQuotePdfOptions(quote)
-      );
+      // Devis à options : le contenu des options, jamais les lignes restées à
+      // la racine du payload (anciens enregistrements), voir lib/signed-variant.mjs.
+      const variants = getQuoteVariants(quote.payload || {});
+      const content = getMonoSendContent(quote.payload, variants);
+      if (content.multiple) {
+        await generateMultiVariantQuotePDF(quote.payload?.clientData || null, variants, getQuotePdfOptions(quote));
+      } else {
+        await generateQuotePDF(
+          quote.payload?.clientData || null,
+          content.cartItems,
+          // TVA à 0 % (autoliquidation) conservée : voir getMonoSendContent.
+          content.tvaRate,
+          content.quoteSettings,
+          getQuotePdfOptions(quote)
+        );
+      }
     } catch (e) {
       setActionError(e.message || 'Impossible de générer le PDF.');
     } finally { setActionId(null); setActionKind(null); }
@@ -1097,6 +1105,18 @@ export default function SavedQuotesPage() {
       return;
     }
 
+    // Devis à options : le PDF part avec le contenu de l'option (jamais les
+    // lignes restées à la racine du payload) et l'option est notée pour la
+    // facturation. Plusieurs options : PDF comparatif et PDF signable par
+    // option, préparés seulement dans le devis ouvert.
+    const content = getMonoSendContent(quote.payload, getQuoteVariants(quote.payload || {}));
+    if (content.multiple) {
+      setActionError(
+        "Devis à plusieurs options : ouvrez-le pour l'envoyer, le client choisira son option à la signature."
+      );
+      return;
+    }
+
     setActionId(quote.id);
     setActionKind(deliveryMode);
     setActionError('');
@@ -1105,10 +1125,9 @@ export default function SavedQuotesPage() {
     try {
       const pdfDocument = await buildQuotePdfDocument(
         quote.payload?.clientData || null,
-        quote.payload?.cartItems || [],
-        // `??` et non `||` : une TVA à 0 % (autoliquidation) est valide.
-        quote.payload?.tvaRate ?? 10,
-        quote.payload?.quoteSettings || null,
+        content.cartItems,
+        content.tvaRate,
+        content.quoteSettings,
         getQuotePdfOptions(quote)
       );
       const idToken = await user.getIdToken();
@@ -1185,6 +1204,7 @@ export default function SavedQuotesPage() {
             arrayBuffer: pdfDocument.arrayBuffer,
           }),
           pdfInfo,
+          ...(content.sentVariantId ? { sentVariantId: content.sentVariantId } : {}),
           customSubject: decision.subject || '',
           customMessage: decision.message || '',
           recipients: decision.recipients || [],
