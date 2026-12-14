@@ -553,6 +553,7 @@ Cette section documente tous les fichiers utiles du depot versionne hors `node_m
 | `eslint.config.mjs` | Configuration ESLint basee sur `eslint-config-next`. |
 | `postcss.config.mjs` | Active Tailwind CSS v4 via PostCSS. |
 | `firestore.rules` | Regles Firestore : acces restreint au proprietaire pour `users/{uid}/quotes` et `users/{uid}/clients`. |
+| `firestore.indexes.json` | Index Firestore du projet `sarange-pro` (declare dans `firebase.json`, deploye par `firebase deploy --only firestore:indexes`). Contient l'exception `quotes.quoteNumber` : index croissant en portee « groupe de collections » (en plus des index automatiques de la collection), requis par `findQuoteRefByNumber` (`lib/invoicing-server.js`, route `POST /api/invoicing/prepare` appelee par SARANGE Finances) et par la reprise de session de signature. Creee a la main dans la console le 14/12/2026 apres une panne FAILED_PRECONDITION : tout index de production doit figurer dans ce fichier, sinon le deploiement propose de le supprimer. Garde par `tests/firestore-indexes.test.mjs`. |
 | `test-env.mjs` | Script de verification locale de l'environnement Firebase Admin + SMTP. |
 
 ### 8.2 `app/` - routes Next actives
@@ -623,7 +624,8 @@ Remarque : le menu principal contient aussi un lien `/parametres`, mais `app/par
 | `lib/firebase/snapshot-cache.mjs` | Sérialisation incrémentale des abonnements Firestore (seuls les documents qui changent sont re-sérialisés, document illisible ignoré) et métadonnées cache/serveur. Module pur. |
 | `lib/opening-direction.mjs` | Sens d'ouverture en mots de fabricant (tirant droit / gauche, vantail principal, vantail de service, refoulement) déduit des vantaux dessinés, vue intérieure. Module pur ; `describeOpeningDirection` (lib/menuiserie.js) le relie aux produits, pour la ligne « Sens d'ouverture » des désignations et le choix du formulaire. |
 | `lib/pdf-progress.mjs` | Avancement de la génération d'un PDF publié vers le loader (barre de progression réelle). Module pur. |
-| `lib/designation-generator.js` | Generation des designations lisibles inserees dans le PDF. |
+| `lib/designation-generator.js` | Generation des designations lisibles inserees dans le PDF. Volets seuls : moteur Cherubini RX Wi-Fi (radio, domotique incluse), Gaposa (solaire), Cherubini (filaire), garantie moteur 5 ans, tablier a lames ajourees (`tests/volet-designation.test.mjs`). |
+| `lib/box-suggestion.mjs` | Options proposees sous les volets, au rendu seulement (recap + PDF, case « Suggerer l'oscillo-battant… »), jamais enregistrees ni exportees : box GAPOSA RollAppX une fois sous le premier volet solaire, motorisation Somfy (`SOMFY_OPTION_PRICE_HT`, 150 EUR HT remises comme le volet) sous chaque volet radio. Plus de box METAHome suggeree (RX Wi-Fi deja connecte), elle reste au catalogue. Module pur, lu via `getQuoteBoxSuggestionLines` (lib/products.js). |
 | `lib/pdf-generator.js` | Generation du PDF client complet et memorisation des ancres de signature. |
 | `lib/pdf-page-utils.js` | Helpers de pagination jsPDF et deduplication de sources image. |
 | `lib/assets.js` | Assets inline utilitaires pour le PDF (logos SVG, icones). |
