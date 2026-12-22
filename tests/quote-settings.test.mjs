@@ -6,9 +6,11 @@ import {
   getPaymentMilestones,
   getPaymentPlanValidation,
   getPaymentScheduleValidation,
+  getQuoteValidityEndDate,
   getValidityLabel,
   getValidityMonthsOptions,
   hasDeliveryServiceLine,
+  isCustomValidity,
   normalizeQuoteSettings,
 } from '../lib/quote-settings.mjs';
 
@@ -38,15 +40,72 @@ run("propose les durees de validite 1, 2 et 3 mois", () => {
 run('normalise la duree de validite de l offre', () => {
   assert.equal(normalizeQuoteSettings({ validityMonths: 2 }).validityMonths, 2);
   assert.equal(normalizeQuoteSettings({ validityMonths: 3 }).validityMonths, 3);
-  // Valeurs hors options (anciennes donnees, saisies invalides) -> defaut 1 mois.
+  // Duree libre (« Autre ») : de 1 a 24 mois.
+  assert.equal(normalizeQuoteSettings({ validityMonths: 6 }).validityMonths, 6);
+  assert.equal(normalizeQuoteSettings({ validityMonths: 12 }).validityMonths, 12);
+  assert.equal(normalizeQuoteSettings({ validityMonths: 24 }).validityMonths, 24);
+  assert.equal(normalizeQuoteSettings({ validityMonths: '4' }).validityMonths, 4);
+  // Saisies invalides ou hors bornes -> defaut 1 mois.
   assert.equal(normalizeQuoteSettings({ validityMonths: 0 }).validityMonths, 1);
-  assert.equal(normalizeQuoteSettings({ validityMonths: 12 }).validityMonths, 1);
+  assert.equal(normalizeQuoteSettings({ validityMonths: -2 }).validityMonths, 1);
+  assert.equal(normalizeQuoteSettings({ validityMonths: 25 }).validityMonths, 1);
   assert.equal(normalizeQuoteSettings({ validityMonths: 'abc' }).validityMonths, 1);
+});
+
+run('normalise une duree de validite en jours', () => {
+  assert.equal(normalizeQuoteSettings().validityDays, null);
+  assert.equal(normalizeQuoteSettings({ validityDays: 15 }).validityDays, 15);
+  assert.equal(normalizeQuoteSettings({ validityDays: '45' }).validityDays, 45);
+  assert.equal(normalizeQuoteSettings({ validityDays: 365 }).validityDays, 365);
+  // Vide, 0 ou hors bornes -> pas de duree en jours (retour aux mois).
+  assert.equal(normalizeQuoteSettings({ validityDays: '' }).validityDays, null);
+  assert.equal(normalizeQuoteSettings({ validityDays: 0 }).validityDays, null);
+  assert.equal(normalizeQuoteSettings({ validityDays: 366 }).validityDays, null);
+  assert.equal(normalizeQuoteSettings({ validityDays: 'abc' }).validityDays, null);
 });
 
 run("genere le libelle de validite affiche sur le devis", () => {
   assert.equal(getValidityLabel(), '1 mois');
   assert.equal(getValidityLabel({ validityMonths: 3 }), '3 mois');
+  assert.equal(getValidityLabel({ validityMonths: 6 }), '6 mois');
+  assert.equal(getValidityLabel({ validityDays: 15 }), '15 jours');
+  assert.equal(getValidityLabel({ validityDays: 1 }), '1 jour');
+  // La duree en jours prime sur les mois.
+  assert.equal(getValidityLabel({ validityMonths: 3, validityDays: 10 }), '10 jours');
+});
+
+run('repere une duree hors boutons rapides (champ « Autre »)', () => {
+  assert.equal(isCustomValidity(), false);
+  assert.equal(isCustomValidity({ validityMonths: 2 }), false);
+  assert.equal(isCustomValidity({ validityMonths: 6 }), true);
+  assert.equal(isCustomValidity({ validityMonths: 1, validityDays: 30 }), true);
+});
+
+run("calcule la fin de validite de l offre (mois ou jours)", () => {
+  const iso = (date) => date.toISOString().slice(0, 10);
+  const issued = new Date(2026, 11, 22, 12);
+  assert.equal(iso(getQuoteValidityEndDate(issued)), iso(new Date(2027, 0, 22, 12)));
+  assert.equal(
+    iso(getQuoteValidityEndDate(issued, { validityMonths: 6 })),
+    iso(new Date(2027, 5, 22, 12))
+  );
+  assert.equal(
+    iso(getQuoteValidityEndDate(issued, { validityMonths: 2, validityDays: 15 })),
+    iso(new Date(2027, 0, 6, 12))
+  );
+  // Chaine ISO (page de signature) et date d'emission non modifiee.
+  assert.equal(
+    iso(getQuoteValidityEndDate(issued.toISOString(), { validityDays: 10 })),
+    iso(new Date(2027, 0, 1, 12))
+  );
+  assert.equal(iso(issued), iso(new Date(2026, 11, 22, 12)));
+  // Ancienne session sans duree : 1 mois.
+  assert.equal(
+    iso(getQuoteValidityEndDate(issued, { validityMonths: undefined })),
+    iso(new Date(2027, 0, 22, 12))
+  );
+  assert.equal(getQuoteValidityEndDate(null, { validityDays: 10 }), null);
+  assert.equal(getQuoteValidityEndDate('pas une date'), null);
 });
 
 run("valide un echeancier personnalise dont la somme est egale a 100", () => {

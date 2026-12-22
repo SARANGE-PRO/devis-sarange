@@ -49,6 +49,7 @@ import {
 } from '@/lib/quote-signature';
 import PdfGenerationLoader from './PdfGenerationLoader';
 import { formatFileSize } from '@/lib/email-attachments.mjs';
+import { getQuoteValidityEndDate } from '@/lib/quote-settings.mjs';
 
 const SUPPORT_PHONE = '09 86 71 34 44';
 const FETCH_TIMEOUT_MS = 15000;
@@ -70,19 +71,13 @@ const formatDate = (value) => {
 };
 
 // Calcule la validité du devis : date d'émission + durée de validité de l'offre
-// (1 mois par défaut, 2 ou 3 mois selon les conditions commerciales du devis).
-// Renvoie la date d'expiration ainsi que le nombre de jours restants
-// (arrondi au jour supérieur). Renvoie null si la date est invalide.
-const getQuoteValidity = (issueDate, validityMonths = 1) => {
-  if (!issueDate) return null;
-  const issued = new Date(issueDate);
-  if (Number.isNaN(issued.getTime())) return null;
-
-  const months = Number.isFinite(Number(validityMonths))
-    ? Math.max(1, Math.round(Number(validityMonths)))
-    : 1;
-  const expiry = new Date(issued);
-  expiry.setMonth(expiry.getMonth() + months);
+// (1 mois par défaut, ou la durée en mois / en jours choisie dans les
+// conditions commerciales du devis). Renvoie la date d'expiration ainsi que le
+// nombre de jours restants (arrondi au jour supérieur). Renvoie null si la date
+// est invalide.
+const getQuoteValidity = (issueDate, validity = {}) => {
+  const expiry = getQuoteValidityEndDate(issueDate, validity);
+  if (!expiry) return null;
 
   const msParJour = 1000 * 60 * 60 * 24;
   const joursRestants = Math.ceil((expiry.getTime() - Date.now()) / msParJour);
@@ -1064,8 +1059,8 @@ function ContactModal({ onClose, waLink, telLink, emailLink }) {
 /*  Badge de validité dynamique (devis émis + durée de validité de l'offre)   */
 /* -------------------------------------------------------------------------- */
 
-function ValidityBadge({ issueDate, validityMonths }) {
-  const validity = getQuoteValidity(issueDate, validityMonths);
+function ValidityBadge({ issueDate, validityMonths, validityDays }) {
+  const validity = getQuoteValidity(issueDate, { validityMonths, validityDays });
   if (!validity) return null;
 
   const { expiry, joursRestants } = validity;
@@ -1842,6 +1837,7 @@ export default function QuoteSignaturePage({ token }) {
                   <ValidityBadge
                     issueDate={session.quote?.issueDate}
                     validityMonths={session.quote?.validityMonths}
+                    validityDays={session.quote?.validityDays}
                   />
                 )}
               </div>

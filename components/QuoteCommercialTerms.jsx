@@ -21,6 +21,9 @@ import {
   getValidityLabel,
   getValidityMonthsOptions,
   hasDeliveryServiceLine,
+  isCustomValidity,
+  MAX_VALIDITY_DAYS,
+  MAX_VALIDITY_MONTHS,
   normalizeQuoteSettings,
 } from '@/lib/quote-settings.mjs';
 import {
@@ -99,6 +102,70 @@ function VenteAngeCommissionField({ value, onCommit }) {
   );
 }
 
+/**
+ * Validité de l'offre « Autre » : nombre libre en mois (1 à 24) ou en jours
+ * (1 à 365). Chaque saisie valide est enregistrée aussitôt (aperçu à jour) ;
+ * à la sortie du champ, la saisie reprend la valeur retenue (vide → valeur
+ * précédente, dépassement → maximum).
+ */
+function ValidityCustomField({ validityMonths, validityDays, onCommit }) {
+  const unit = validityDays ? 'days' : 'months';
+  const [draft, setDraft] = useState(String(validityDays || validityMonths));
+  const max = unit === 'days' ? MAX_VALIDITY_DAYS : MAX_VALIDITY_MONTHS;
+
+  const commit = (rawValue, nextUnit) => {
+    const parsed = Math.round(Number(String(rawValue).replace(',', '.')));
+    if (!Number.isFinite(parsed) || parsed < 1) return null;
+    const value = Math.min(parsed, nextUnit === 'days' ? MAX_VALIDITY_DAYS : MAX_VALIDITY_MONTHS);
+    onCommit(
+      nextUnit === 'days'
+        ? { validityDays: value }
+        : { validityMonths: value, validityDays: null }
+    );
+    return value;
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={max}
+        step={1}
+        value={draft}
+        aria-label="Durée de validité de l'offre"
+        onChange={(event) => {
+          setDraft(event.target.value);
+          commit(event.target.value, unit);
+        }}
+        onBlur={() => setDraft(String(validityDays || validityMonths))}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+        className="w-24 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-200"
+      />
+      <select
+        value={unit}
+        aria-label="Unité de la durée de validité"
+        onChange={(event) => {
+          // Champ vidé : on garde le nombre déjà retenu en changeant d'unité.
+          const source = Number(draft) >= 1 ? draft : validityDays || validityMonths;
+          const value = commit(source, event.target.value);
+          if (value) setDraft(String(value));
+        }}
+        className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-200"
+      >
+        <option value="months">mois</option>
+        <option value="days">jours</option>
+      </select>
+      <span className="text-xs text-slate-500">
+        {unit === 'days' ? `1 à ${MAX_VALIDITY_DAYS} jours` : `1 à ${MAX_VALIDITY_MONTHS} mois`}
+      </span>
+    </div>
+  );
+}
+
 export default function QuoteCommercialTerms({
   quoteSettings,
   onChange,
@@ -109,6 +176,9 @@ export default function QuoteCommercialTerms({
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showNatureOverrides, setShowNatureOverrides] = useState(false);
+  // « Autre » ouvert à la main : le champ reste affiché même si la saisie
+  // retombe sur 1, 2 ou 3 mois pendant la frappe.
+  const [validityCustomOpen, setValidityCustomOpen] = useState(false);
   // « Vente Ange » : case réservée aux administrateurs (suivi /commissions).
   const { access } = useFirebaseAuth();
   const isAdmin = access?.isAdmin === true;
@@ -123,6 +193,7 @@ export default function QuoteCommercialTerms({
   const paymentSentence = buildPaymentTermsSentence(settings);
   const deliveryLabel = getDeliveryDelayLabel(settings);
   const validityLabel = getValidityLabel(settings);
+  const showCustomValidity = validityCustomOpen || isCustomValidity(settings);
 
   const detectedContractType = detectContractType(cartItems);
   const contractType = resolveContractType(cartItems, settings.contractTypeOverride);
@@ -622,15 +693,19 @@ export default function QuoteCommercialTerms({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-4 gap-2">
                   {validityMonthsOptions.map((months) => {
-                    const isActive = settings.validityMonths === months;
+                    const isActive =
+                      !showCustomValidity && settings.validityMonths === months;
 
                     return (
                       <button
                         key={months}
                         type="button"
-                        onClick={() => updateSettings({ validityMonths: months })}
+                        onClick={() => {
+                          setValidityCustomOpen(false);
+                          updateSettings({ validityMonths: months, validityDays: null });
+                        }}
                         className={`rounded-xl border px-3 py-3 text-sm font-bold transition-all ${
                           isActive
                             ? 'border-orange-500 bg-orange-500 text-white shadow-sm'
@@ -650,7 +725,31 @@ export default function QuoteCommercialTerms({
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={() => setValidityCustomOpen(true)}
+                    className={`rounded-xl border px-3 py-3 text-sm font-bold transition-all ${
+                      showCustomValidity
+                        ? 'border-orange-500 bg-orange-500 text-white shadow-sm'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-orange-300'
+                    }`}
+                  >
+                    <span className="block">Autre</span>
+                    {showCustomValidity && (
+                      <span className="mt-1 block text-[10px] text-orange-100">
+                        {validityLabel}
+                      </span>
+                    )}
+                  </button>
                 </div>
+
+                {showCustomValidity && (
+                  <ValidityCustomField
+                    validityMonths={settings.validityMonths}
+                    validityDays={settings.validityDays}
+                    onCommit={updateSettings}
+                  />
+                )}
               </div>
 
               <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">

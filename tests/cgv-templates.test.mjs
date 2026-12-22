@@ -254,6 +254,19 @@ run('vieux textes contradictoires purges (30 jours, 50 % fige)', () => {
   assert.ok(text.includes('acompte de 30%'));
 });
 
+run('validite de l offre libre reprise dans les CGV (mois ou jours)', () => {
+  const months = flatten(build(CLIENT_TYPES.PARTICULIER, CONTRACT_TYPES.AVEC_POSE, {
+    validityMonths: 6,
+  }));
+  assert.ok(months.includes('soit 6 mois à compter de la date d'));
+  const days = flatten(build(CLIENT_TYPES.PARTICULIER, CONTRACT_TYPES.AVEC_POSE, {
+    validityMonths: 2,
+    validityDays: 15,
+  }));
+  assert.ok(days.includes('soit 15 jours à compter de la date d'));
+  assert.ok(!days.includes('soit 2 mois'));
+});
+
 run('carte garanties du devis sans clause pose en fourniture seule', () => {
   const seule = JSON.stringify(getLegalNoticeColumns(CONTRACT_TYPES.FOURNITURE_SEULE));
   const pose = JSON.stringify(getLegalNoticeColumns(CONTRACT_TYPES.AVEC_POSE));
