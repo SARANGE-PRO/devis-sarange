@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 
 import {
+  buildPanelStockLink,
+  listStockFinishes,
   parsePanelDesignation,
   parsePanelStockRows,
   resolveStockDate,
@@ -111,4 +113,18 @@ run('lecture du classeur : textes partagés, nombres, cellules vides', () => {
   );
   assert.deepEqual(rows, [[], ['PANNEAU ELA 07 & co', '', '3']]);
   assert.throws(() => readXlsxRows(Buffer.from('pas un classeur, juste du texte')), /xlsx/);
+});
+
+run('couleurs proposées et lien client par couleur', () => {
+  const { items } = parsePanelStockRows([
+    ['1', BLANC, '', '7'],
+    ['2', BICOLORE, '', '1'],
+    ['3', 'PANNEAU ELA 02 28MM BLANC RAL9016', '', '1'],
+  ]);
+  assert.deepEqual(listStockFinishes(items).map((finish) => [finish.key, finish.modelCount]), [
+    ['9016', 2],
+    ['9016-7016', 1],
+  ]);
+  assert.ok(buildPanelStockLink('9016-7016').endsWith('&stock=1&finition=9016-7016'));
+  assert.ok(buildPanelStockLink().endsWith('&stock=1'));
 });

@@ -35,6 +35,7 @@ jour l'iframe est embarquée en cross-origin).
 - Import du classeur ACBAT (.xlsx : code | désignation | | quantité) dans la page **Catalogues** →
   `POST /api/panel-stock/import` (compte autorisé) → document Firestore `panelStock/acbat`
   (serveur uniquement). Chaque import remplace le précédent ; un fichier sans panneau reconnu est refusé.
+- `&finition=9016-7016` limite le lien à la couleur du devis (choix dans la page Catalogues).
 - Le catalogue client lit `GET /api/panel-stock` (public : modèles, finitions, date — jamais de quantité).
 - Lecture et règles : [lib/xlsx-rows.mjs](../lib/xlsx-rows.mjs), [lib/panel-stock.mjs](../lib/panel-stock.mjs).
 

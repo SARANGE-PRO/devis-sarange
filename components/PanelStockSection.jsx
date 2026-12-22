@@ -1,20 +1,27 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, FileUp, Loader2, PackageCheck } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, FileUp, Loader2, PackageCheck } from 'lucide-react';
 
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
+import { buildPanelStockLink, listStockFinishes } from '@/lib/panel-stock.mjs';
+import { PUBLIC_BASE_URL } from '@/lib/public-base-url.mjs';
 
 const formatDay = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 
-/** Import du stock ACBAT (.xlsx) qui alimente le catalogue client « en stock ». */
-export default function PanelStockImport() {
+/**
+ * Catalogue client « en stock » : choix de la couleur du devis, lien à envoyer,
+ * et import de la liste ACBAT (.xlsx) qui l'alimente.
+ */
+export default function PanelStockSection() {
   const { user } = useFirebaseAuth();
   const inputRef = useRef(null);
   const [stock, setStock] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | idle | importing
   const [error, setError] = useState('');
   const [justImported, setJustImported] = useState(false);
+  const [finishKey, setFinishKey] = useState(''); // '' = toutes les couleurs
+  const [copied, setCopied] = useState(false);
 
   const request = async (options = {}) => {
     const idToken = await user.getIdToken();
@@ -52,6 +59,7 @@ export default function PanelStockImport() {
       body.append('file', file);
       setStock(await request({ method: 'POST', body }));
       setJustImported(true);
+      setFinishKey('');
     } catch (importError) {
       setError(importError.message);
     } finally {
@@ -61,6 +69,18 @@ export default function PanelStockImport() {
 
   const items = stock?.items || [];
   const modelCount = new Set(items.map((item) => item.id)).size;
+  const finishes = listStockFinishes(items);
+  const fullUrl = `${PUBLIC_BASE_URL}${buildPanelStockLink(finishKey)}`;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      window.prompt('Copiez ce lien :', fullUrl);
+    }
+  };
   const importing = status === 'importing';
 
   return (
@@ -71,7 +91,7 @@ export default function PanelStockImport() {
             <PackageCheck size={18} />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-black uppercase tracking-widest text-sky-600">Stock ACBAT</p>
+            <p className="text-xs font-black uppercase tracking-widest text-sky-600">Panneaux en stock · délai court</p>
             <h3 className="text-lg font-bold text-slate-900">
               {status === 'loading'
                 ? 'Chargement…'
@@ -94,8 +114,8 @@ export default function PanelStockImport() {
       </div>
 
       <p className="mt-3 text-sm text-slate-500">
-        Déposez la liste envoyée par ACBAT. Elle remplace la précédente et met aussitôt à jour le
-        catalogue « en stock ». Les quantités ne sont visibles qu&apos;ici, jamais par le client.
+        Importez la liste envoyée par ACBAT : elle remplace la précédente. Choisissez ensuite la
+        couleur du devis, le client ne verra que les modèles disponibles dans cette couleur.
       </p>
 
       <div aria-live="polite">
@@ -122,25 +142,62 @@ export default function PanelStockImport() {
       </div>
 
       {items.length > 0 && (
-        <details className="mt-4">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-700">
-            Voir le détail et les quantités
-          </summary>
-          <ul className="mt-3 grid gap-x-6 text-sm sm:grid-cols-2">
-            {items.map((item) => (
-              <li
-                key={`${item.id}-${item.finishKey}`}
-                className="flex items-baseline justify-between gap-3 border-b border-slate-100 py-1.5"
-              >
-                <span className="min-w-0">
-                  <span className="font-semibold text-slate-800">{item.id}</span>{' '}
-                  <span className="text-slate-500">{item.finishLabel}</span>
-                </span>
-                <span className="font-bold tabular-nums text-slate-700">{item.quantity}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
+        <div className="mt-5 border-t border-slate-100 pt-5">
+          <p id="stock-finish-label" className="text-sm font-semibold text-slate-800">
+            Couleur du devis
+          </p>
+          <div role="group" aria-labelledby="stock-finish-label" className="mt-2 flex flex-wrap gap-2">
+            {[{ key: '', label: 'Toutes', modelCount }, ...finishes].map((finish) => {
+              const active = finish.key === finishKey;
+              return (
+                <button
+                  key={finish.key || 'all'}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setFinishKey(finish.key);
+                    setCopied(false);
+                  }}
+                  className={`rounded-xl border px-3.5 py-2 text-left text-sm font-semibold transition-colors ${
+                    active
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {finish.label}
+                  <span className={`ml-2 text-xs font-medium ${active ? 'text-slate-300' : 'text-slate-500'}`}>
+                    {finish.modelCount} modèle{finish.modelCount > 1 ? 's' : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <p className="min-w-0 flex-1 truncate rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs text-slate-500">
+              {fullUrl}
+            </p>
+            <a
+              href={fullUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50"
+            >
+              <ExternalLink size={15} />
+              Ouvrir
+            </a>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-colors ${
+                copied ? 'bg-emerald-600' : 'bg-slate-900 hover:bg-slate-800'
+              }`}
+            >
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? 'Copié !' : 'Copier le lien client'}
+            </button>
+          </div>
+        </div>
       )}
     </section>
   );

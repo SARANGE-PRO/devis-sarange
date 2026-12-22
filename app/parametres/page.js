@@ -12,26 +12,13 @@ import {
   Link2,
   Sparkles,
   Tag,
-  Truck,
 } from 'lucide-react';
 import AppShell from '@/components/AppShell';
-import PanelStockImport from '@/components/PanelStockImport';
+import PanelStockSection from '@/components/PanelStockSection';
 import { PUBLIC_BASE_URL } from '@/lib/public-base-url.mjs';
 
-// Les 4 vues du sélecteur de panneaux, classées du plus envoyé au plus rare.
+// Les 3 vues du sélecteur de panneaux, classées du plus envoyé au plus rare.
 const CATALOGUE_LINKS = [
-  {
-    id: 'stock',
-    badge: 'Délai court',
-    badgeClass: 'bg-sky-100 text-sky-700',
-    icon: Truck,
-    iconClass: 'bg-sky-100 text-sky-600',
-    ringClass: 'hover:border-sky-300',
-    title: 'Catalogue client — en stock',
-    description:
-      "N'affiche que les panneaux disponibles chez ACBAT, avec la finition en stock sous chaque modèle. Le lien ne change jamais : il suit le dernier fichier importé ci-dessous.",
-    path: '/selecteur-panneaux/selecteur.html?mode=catalogue&stock=1',
-  },
   {
     id: 'inclus',
     badge: '★ Le plus envoyé',
@@ -191,6 +178,8 @@ export default function CataloguesPage() {
           </div>
         </section>
 
+        <PanelStockSection />
+
         {/* Section liens */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-5 flex items-center gap-2">
@@ -201,18 +190,16 @@ export default function CataloguesPage() {
               <p className="text-xs font-black uppercase tracking-widest text-orange-500">
                 Liens de partage
               </p>
-              <h3 className="text-lg font-bold text-slate-900">Les 4 catalogues</h3>
+              <h3 className="text-lg font-bold text-slate-900">Les 3 catalogues complets</h3>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
             {CATALOGUE_LINKS.map((link) => (
               <CatalogueLinkCard key={link.id} link={link} />
             ))}
           </div>
         </section>
-
-        <PanelStockImport />
 
         {/* Gammes disponibles */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

@@ -602,6 +602,9 @@
         // Sous-mode : uniquement les panneaux en stock chez le fournisseur, dans la
         // finition réellement disponible (dernier import fait dans la page Catalogues).
         const CATALOGUE_STOCK = CATALOGUE_MODE && urlParams.get('stock') === '1';
+        // ?finition=9016-7016 : lien préparé pour la couleur d'un devis, les autres finitions sont masquées.
+        const STOCK_FINISH = CATALOGUE_STOCK ? urlParams.get('finition') : null;
+        let stockFinishLabel = '';
         let stockByDoor = new Map();   // "ELA 01" -> [{ finishKey, finishLabel }]
         let stockDateLabel = '';
         let currentFinish = null;      // null = toutes les finitions
@@ -865,12 +868,13 @@
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const stock = await response.json();
                 stockByDoor = new Map();
-                (stock.items || []).forEach(item => {
+                (stock.items || []).filter(item => !STOCK_FINISH || item.finishKey === STOCK_FINISH).forEach(item => {
+                    if (STOCK_FINISH) stockFinishLabel = item.finishLabel;
                     stockByDoor.set(item.id, [...(stockByDoor.get(item.id) || []), item]);
                 });
                 if (stock.stockDate) stockDateLabel = stock.stockDate.split('-').reverse().join('/');
-                document.getElementById('noResultsTitle').textContent = stockByDoor.size ? 'Aucun modèle trouvé' : 'Aucun panneau en stock pour le moment';
-                document.getElementById('noResultsText').textContent = stockByDoor.size ? 'Essayez un autre numéro ou une autre finition.' : 'Contactez-nous au 09 86 71 34 44 : nous vérifions les disponibilités.';
+                document.getElementById('noResultsTitle').textContent = stockByDoor.size ? 'Aucun modèle trouvé' : (STOCK_FINISH ? 'Aucun panneau en stock dans cette couleur' : 'Aucun panneau en stock pour le moment');
+                document.getElementById('noResultsText').textContent = stockByDoor.size ? (STOCK_FINISH ? 'Essayez un autre numéro.' : 'Essayez un autre numéro ou une autre finition.') : 'Contactez-nous au 09 86 71 34 44 : nous vérifions les disponibilités.';
             } catch (error) {
                 console.error('Stock indisponible', error);
                 document.getElementById('noResultsTitle').textContent = 'Le stock ne peut pas être affiché';
@@ -1064,7 +1068,7 @@
                         <i data-lucide="truck" class="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5"></i>
                         <div>
                             <p class="font-semibold text-emerald-800">Panneaux en stock — délai raccourci</p>
-                            <p class="text-sm text-emerald-700">Disponibles dans les finitions indiquées sous chaque modèle${stockDateLabel ? `, stock au ${escapeHtml(stockDateLabel)}` : ''}. Disponibilité à confirmer à la commande.</p>
+                            <p class="text-sm text-emerald-700">${stockFinishLabel ? `Tous disponibles dans la couleur de votre devis : ${escapeHtml(stockFinishLabel)}` : 'Disponibles dans les finitions indiquées sous chaque modèle'}${stockDateLabel ? `, stock au ${escapeHtml(stockDateLabel)}` : ''}. Disponibilité à confirmer à la commande.</p>
                         </div>
                     </div>`;
             } else if (CATALOGUE_ONLY_INCLUS && !term) {
