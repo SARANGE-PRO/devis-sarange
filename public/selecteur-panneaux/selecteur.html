@@ -142,8 +142,8 @@
                                 <i data-lucide="palette" class="w-4 h-4"></i>
                             </span>
                             <div class="min-w-0">
-                                <p class="font-semibold text-sm text-slate-900">Toutes les couleurs</p>
-                                <p class="text-xs text-slate-500 leading-relaxed mt-0.5">Chaque modèle est disponible dans l'ensemble de nos coloris RAL, sur-mesure.</p>
+                                <p id="infoColorTitle" class="font-semibold text-sm text-slate-900">Toutes les couleurs</p>
+                                <p id="infoColorText" class="text-xs text-slate-500 leading-relaxed mt-0.5">Chaque modèle est disponible dans l'ensemble de nos coloris RAL, sur-mesure.</p>
                             </div>
                         </div>
                         <div class="flex gap-3 bg-slate-50 rounded-xl p-3">
@@ -212,6 +212,9 @@
                 </div>
             </div>
 
+            <!-- Finitions disponibles (catalogue « En stock » uniquement) -->
+            <div id="finishFilter" class="hidden flex-wrap gap-2 mb-3" role="group" aria-label="Filtrer par finition"></div>
+
             <!-- Filtres et Recherche -->
             <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
                 <div class="w-full sm:w-1/2 md:w-1/3 relative">
@@ -235,8 +238,8 @@
         <!-- Message aucun résultat -->
         <div id="noResults" class="hidden text-center py-20">
             <i data-lucide="search-x" class="w-16 h-16 text-slate-300 mx-auto mb-4"></i>
-            <h3 class="text-xl font-medium text-slate-600">Aucun modèle trouvé</h3>
-            <p class="text-slate-500 mt-2">Essayez un autre numéro ou changez de gamme.</p>
+            <h3 id="noResultsTitle" class="text-xl font-medium text-slate-600">Aucun modèle trouvé</h3>
+            <p id="noResultsText" class="text-slate-500 mt-2">Essayez un autre numéro ou changez de gamme.</p>
         </div>
     </main>
 
@@ -281,6 +284,9 @@
                     
                     <!-- NOUVEAU : Légende issue du PDF -->
                     <p id="modalLegend" class="text-sm text-slate-600 mb-4 italic"><i data-lucide="info" class="w-4 h-4 inline mr-1 text-slate-400"></i><span></span></p>
+
+                    <!-- Finitions en stock (catalogue « En stock » uniquement) -->
+                    <div id="modalStock" class="hidden mb-6 bg-emerald-50 border border-emerald-200 rounded-xl p-4"></div>
 
                     <!-- Sélecteur de variante (CLASSICO : versions d'un même modèle) -->
                     <div id="variantSection" class="hidden mb-6">
@@ -593,6 +599,13 @@
         // Sous-mode : lien dédié n'affichant que les panneaux sans plus-value.
         const CATALOGUE_ONLY_INCLUS = CATALOGUE_MODE && urlParams.get('inclus') === '1';
 
+        // Sous-mode : uniquement les panneaux en stock chez le fournisseur, dans la
+        // finition réellement disponible (dernier import fait dans la page Catalogues).
+        const CATALOGUE_STOCK = CATALOGUE_MODE && urlParams.get('stock') === '1';
+        let stockByDoor = new Map();   // "ELA 01" -> [{ finishKey, finishLabel }]
+        let stockDateLabel = '';
+        let currentFinish = null;      // null = toutes les finitions
+
         // [SÉCURITÉ postMessage] Origine du parent autorisée :
         //  1) param ?parentOrigin= ; 2) origine de l'embarqueur (ancestorOrigins) ;
         //  3) referrer ; 4) repli sur la même origine (déploiement sous /public).
@@ -747,6 +760,7 @@
             tabsContainer.innerHTML = '';
             gammes.filter(g => {
                 if (CATALOGUE_MODE && g === TAB_INCLUS) return false;          // pas de notion de prix en catalogue
+                if (CATALOGUE_STOCK && g !== TAB_ALL && !doors.some(d => d.gamme === g && stockByDoor.has(d.id))) return false; // gamme sans stock
                 if (CATALOGUE_ONLY_INCLUS && g !== TAB_ALL && !GAMMES_WITH_INCLUS.has(g)) return false; // onglet sans modèle inclus
                 return true;
             }).forEach(gamme => {
@@ -811,6 +825,65 @@
         // Modèle de base CLASSICO ("01-D" -> "01") pour regrouper les variantes
         function classicoBase(key) { return key.split('-')[0]; }
 
+        function escapeHtml(text) {
+            return String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+        }
+
+        // Vrai si la porte est à montrer : toujours hors catalogue « En stock ».
+        function isInStock(door) {
+            if (!CATALOGUE_STOCK) return true;
+            const finishes = stockByDoor.get(door.id);
+            return Boolean(finishes) && (!currentFinish || finishes.some(f => f.finishKey === currentFinish));
+        }
+
+        // Boutons de finition, affichés seulement s'il y a un choix à faire.
+        function renderFinishFilter() {
+            const box = document.getElementById('finishFilter');
+            const finishes = new Map([...stockByDoor.values()].flat().map(f => [f.finishKey, f.finishLabel]));
+            if (finishes.size < 2) return;
+            box.innerHTML = '';
+            [[null, 'Toutes les finitions'], ...finishes].forEach(([key, label]) => {
+                const btn = document.createElement('button');
+                const active = key === currentFinish;
+                btn.type = 'button';
+                btn.setAttribute('aria-pressed', String(active));
+                btn.className = `px-4 py-2 text-sm rounded-full font-medium transition-colors border ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`;
+                btn.textContent = label;
+                btn.onclick = () => { currentFinish = key; renderFinishFilter(); applyFilters(); };
+                box.appendChild(btn);
+            });
+            box.classList.remove('hidden');
+            box.classList.add('flex');
+        }
+
+        // Charge le stock. En cas d'échec, on le dit : jamais de repli sur la
+        // collection complète, le client croirait tout disponible.
+        async function loadStock() {
+            doorCountSpan.textContent = '…';
+            try {
+                const response = await fetch('/api/panel-stock');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const stock = await response.json();
+                stockByDoor = new Map();
+                (stock.items || []).forEach(item => {
+                    stockByDoor.set(item.id, [...(stockByDoor.get(item.id) || []), item]);
+                });
+                if (stock.stockDate) stockDateLabel = stock.stockDate.split('-').reverse().join('/');
+                document.getElementById('noResultsTitle').textContent = stockByDoor.size ? 'Aucun modèle trouvé' : 'Aucun panneau en stock pour le moment';
+                document.getElementById('noResultsText').textContent = stockByDoor.size ? 'Essayez un autre numéro ou une autre finition.' : 'Contactez-nous au 09 86 71 34 44 : nous vérifions les disponibilités.';
+            } catch (error) {
+                console.error('Stock indisponible', error);
+                document.getElementById('noResultsTitle').textContent = 'Le stock ne peut pas être affiché';
+                document.getElementById('noResultsText').textContent = 'Rechargez la page dans un instant, ou appelez-nous au 09 86 71 34 44.';
+            }
+            // Une seule gamme en stock : les onglets n'apportent rien.
+            const stockGammes = new Set(doors.filter(d => stockByDoor.has(d.id)).map(d => d.gamme));
+            document.getElementById('tabsScrollWrap').classList.toggle('hidden', stockGammes.size < 2);
+            renderTabs();
+            renderFinishFilter();
+            applyFilters();
+        }
+
         // --- CONSTRUCTION D'UNE CARTE PANNEAU (accessible au clavier) ---
         // door = porte représentative ; variants = toutes les versions regroupées (>=1)
         function buildCard(door, variants) {
@@ -842,6 +915,12 @@
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
             });
 
+            // Finitions en stock, toutes versions confondues pour un groupe CLASSICO
+            const finishes = [...new Set(variants.flatMap(d => (stockByDoor.get(d.id) || []).map(f => f.finishLabel)))];
+            const stockHtml = finishes.length
+                ? `<div class="px-4 pb-4 -mt-1 space-y-1">${finishes.map(f => `<p class="text-xs text-emerald-700 flex items-start gap-1.5"><i data-lucide="check" class="w-3.5 h-3.5 flex-shrink-0 mt-0.5"></i><span>${escapeHtml(f)}</span></p>`).join('')}</div>`
+                : '';
+
             card.innerHTML = `
                 <div class="absolute top-4 left-4 z-20 flex flex-col gap-1.5 items-start">
                     ${pvBadgeHtml}
@@ -862,6 +941,7 @@
                     <h3 class="text-lg font-bold text-slate-800">${title}</h3>
                     <span class="text-xs font-medium text-slate-400 bg-slate-100 px-2 py-1 rounded">${door.gamme}</span>
                 </div>
+                ${stockHtml}
             `;
             return card;
         }
@@ -964,7 +1044,7 @@
                 const matchSearch = door.id.toLowerCase().includes(term)
                     || door.searchKey.toLowerCase().includes(term)
                     || door.gamme.toLowerCase().includes(term);
-                return matchGamme && matchSearch && (!CATALOGUE_ONLY_INCLUS || door.pv === 0);
+                return matchGamme && matchSearch && (!CATALOGUE_ONLY_INCLUS || door.pv === 0) && isInStock(door);
             });
 
             // Vue groupée (en-têtes par gamme) en recherche globale ou vues multi-gammes
@@ -978,7 +1058,16 @@
             const banner = document.getElementById('gammeBanner');
             let html = '';
 
-            if (CATALOGUE_ONLY_INCLUS && !term) {
+            if (CATALOGUE_STOCK) {
+                html = stockByDoor.size === 0 || term ? '' : `
+                    <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-3">
+                        <i data-lucide="truck" class="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5"></i>
+                        <div>
+                            <p class="font-semibold text-emerald-800">Panneaux en stock — délai raccourci</p>
+                            <p class="text-sm text-emerald-700">Disponibles dans les finitions indiquées sous chaque modèle${stockDateLabel ? `, stock au ${escapeHtml(stockDateLabel)}` : ''}. Disponibilité à confirmer à la commande.</p>
+                        </div>
+                    </div>`;
+            } else if (CATALOGUE_ONLY_INCLUS && !term) {
                 html = `
                     <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-3">
                         <i data-lucide="check-circle" class="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5"></i>
@@ -1232,6 +1321,14 @@
             modalTitle.textContent = `Panneau de porte ${door.id}`;
             modalGammeBadge.textContent = `GAMME ${door.gamme}`;
             modalLegend.querySelector('span').textContent = door.legend;
+
+            const stockFinishes = stockByDoor.get(door.id) || [];
+            const modalStock = document.getElementById('modalStock');
+            modalStock.classList.toggle('hidden', stockFinishes.length === 0);
+            modalStock.innerHTML = stockFinishes.length === 0 ? '' : `
+                <p class="font-semibold text-sm text-emerald-800 mb-1">En stock en :</p>
+                ${stockFinishes.map(f => `<p class="text-sm text-emerald-700">${escapeHtml(f.finishLabel)}</p>`).join('')}
+                <p class="text-xs text-emerald-700 mt-2">La photo peut montrer une autre couleur.</p>`;
 
             // Croisillons (CLASSICO -D)
             if (door.gamme === 'CLASSICO' && door.searchKey.endsWith('-D')) {
@@ -1490,9 +1587,15 @@
             if (_sum) _sum.textContent = 'Couleurs et visuels — l\'essentiel en 2 points';
         }
         // Le catalogue « inclus » s'ouvre sur toute la collection filtrée (évite les onglets vides).
-        if (CATALOGUE_ONLY_INCLUS) currentGammeFilter = TAB_ALL;
-        renderTabs();
-        applyFilters();
+        if (CATALOGUE_ONLY_INCLUS || CATALOGUE_STOCK) currentGammeFilter = TAB_ALL;
+        if (CATALOGUE_STOCK) {
+            document.getElementById('infoColorTitle').textContent = 'Finitions en stock';
+            document.getElementById('infoColorText').textContent = "Seules les finitions indiquées sous chaque modèle sont en stock. Les autres coloris restent possibles, avec un délai de fabrication.";
+            loadStock();
+        } else {
+            renderTabs();
+            applyFilters();
+        }
     </script>
 </body>
 </html>

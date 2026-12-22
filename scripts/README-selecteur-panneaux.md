@@ -23,11 +23,20 @@ l'application Next (l'iframe est same-origin : sécurité postMessage « gratuit
 |---|---|
 | Catalogue — **toutes** les références (Mode B) | `/selecteur-panneaux/selecteur.html?mode=catalogue` |
 | Catalogue — uniquement les modèles **sans plus-value** | `/selecteur-panneaux/selecteur.html?mode=catalogue&inclus=1` |
+| Catalogue — uniquement les panneaux **en stock** ACBAT | `/selecteur-panneaux/selecteur.html?mode=catalogue&stock=1` |
 | Devis complet (Mode A, défaut) | `/selecteur-panneaux/selecteur.html` |
 
 Paramètres optionnels : `?couleur=Gris%20Anthracite` (couleur imposée par le devis,
 supplément couleur = 0) ; `?parentOrigin=https://mon-app` (origine du parent si un
 jour l'iframe est embarquée en cross-origin).
+
+## Catalogue « En stock »
+
+- Import du classeur ACBAT (.xlsx : code | désignation | | quantité) dans la page **Catalogues** →
+  `POST /api/panel-stock/import` (compte autorisé) → document Firestore `panelStock/acbat`
+  (serveur uniquement). Chaque import remplace le précédent ; un fichier sans panneau reconnu est refusé.
+- Le catalogue client lit `GET /api/panel-stock` (public : modèles, finitions, date — jamais de quantité).
+- Lecture et règles : [lib/xlsx-rows.mjs](../lib/xlsx-rows.mjs), [lib/panel-stock.mjs](../lib/panel-stock.mjs).
 
 ## Contrat postMessage (pour l'intégration signature — Phase 2)
 
