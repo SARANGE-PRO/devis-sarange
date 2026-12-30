@@ -10,6 +10,7 @@ import {
   getPartnerRequestStatus,
   highlightedPartnerRequests,
   partnerRequestToStatementEntry,
+  resolvePartnerOfficeAmounts,
   sanitizePartnerRequestInput,
 } from '../lib/partner/partner-request.mjs';
 import { buildPartnerCommissionStatement } from '../lib/partner/partner-statement.mjs';
@@ -124,4 +125,21 @@ run('accueil partenaire : devis SARANGE en avant jusqu’à la commission payée
     { requestId: '5', status: 'signed', officeQuote },
   ];
   assert.deepEqual(highlightedPartnerRequests(requests).map((request) => request.requestId), ['1', '5']);
+});
+
+run('montants du devis SARANGE : ceux envoyés, base = variante signée ou active', () => {
+  const quote = { totalHT: 1500, totalTTC: 1582.5, payload: { activeVariantId: 'b' } };
+  const session = {
+    quote: { totalHT: 1400, totalTTC: 1477 },
+    document: { variants: [{ id: 'a', name: 'Alu', totalHT: 1000, totalTTC: 1055 }, { id: 'b', name: 'PVC', totalHT: 600, totalTTC: 633 }] },
+  };
+  const sent = resolvePartnerOfficeAmounts({ quote, session, state: { exists: true, status: 'sent' } });
+  assert.deepEqual(sent.options.map((option) => option.totalTtc), [1055, 633]);
+  assert.equal(sent.baseHt, 600);
+  assert.equal(resolvePartnerOfficeAmounts({ quote, session, state: { status: 'signed', selectedVariantId: 'a' } }).baseHt, 1000);
+  // Sans variantes : total de l'envoi ; modifié depuis ou jamais envoyé : total enregistré.
+  const mono = { quote: session.quote, document: { variants: null } };
+  assert.equal(resolvePartnerOfficeAmounts({ quote, session: mono, state: { status: 'sent' } }).baseHt, 1400);
+  assert.equal(resolvePartnerOfficeAmounts({ quote, session, state: { status: 'draft' } }).baseHt, 1500);
+  assert.deepEqual(resolvePartnerOfficeAmounts({ quote: null }), { options: [], baseHt: 0 });
 });
