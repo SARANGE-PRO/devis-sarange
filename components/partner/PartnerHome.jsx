@@ -7,10 +7,12 @@ import FirebaseAuthCard from '@/components/FirebaseAuthCard';
 import { useFirebaseAuth } from '@/components/FirebaseProvider';
 import PartnerQuoteEditor from '@/components/partner/PartnerQuoteEditor';
 import PartnerCommissions from '@/components/partner/PartnerCommissions';
+import PartnerOfficeQuotes from '@/components/partner/PartnerOfficeQuotes';
 import PartnerProfile from '@/components/partner/PartnerProfile';
 import PartnerQuoteList from '@/components/partner/PartnerQuoteList';
 import PartnerRequests from '@/components/partner/PartnerRequests';
 import { partnerFetch } from '@/components/partner/partner-fetch';
+import { highlightedPartnerRequests } from '@/lib/partner/partner-request.mjs';
 
 /**
  * Espace partenaire : accès réservé aux comptes partenaires (et aux
@@ -62,6 +64,7 @@ function PartnerWorkspace({ user, isAdmin }) {
   const backToList = () => {
     setView({ mode: 'list', quoteId: '' });
     void refresh();
+    void refreshRequests();
   };
 
   if (view.mode === 'edit') {
@@ -87,14 +90,19 @@ function PartnerWorkspace({ user, isAdmin }) {
 
   if (view.mode === 'requests') {
     return (
-      <PartnerRequests user={user} requests={requests} loading={requestsState.loading} error={requestsState.error}
+      <PartnerRequests key={view.requestId || 'all'} user={user} initialOpenId={view.requestId} requests={requests} loading={requestsState.loading} error={requestsState.error}
         onRefresh={() => void refreshRequests()} onClose={() => setView({ mode: 'list', quoteId: '' })} />
     );
   }
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap justify-end gap-2">
+      <div className="mb-4 flex flex-wrap gap-2 sm:justify-end">
+        <button type="button" onClick={() => setView({ mode: 'requests', quoteId: '' })}
+          title="Aluminium, teinte exceptionnelle, autre produit : SARANGE fait le devis."
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-3 text-sm font-semibold text-orange-800">
+          <FilePlus2 size={15} /> Demandes à SARANGE{requests.length ? ` (${requests.length})` : ''}
+        </button>
         <button type="button" onClick={() => setView({ mode: 'commissions', quoteId: '' })}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-800">
           <Wallet size={15} /> Mes commissions
@@ -104,27 +112,21 @@ function PartnerWorkspace({ user, isAdmin }) {
           <UserRound size={15} /> Mon profil et mes e-mails
         </button>
       </div>
+      {requestsState.error ? (
+        <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">Demandes à SARANGE : {requestsState.error}</p>
+      ) : null}
+      <PartnerOfficeQuotes user={user} requests={highlightedPartnerRequests(requests)}
+        onOpen={(requestId) => setView({ mode: 'requests', quoteId: '', requestId })} />
       <PartnerQuoteList
       user={user}
       quotes={quotes}
       loading={loading}
       error={error}
       showPartnerName={isAdmin}
-      onRefresh={() => void refresh()}
+      onRefresh={() => { void refresh(); void refreshRequests(); }}
       onNew={() => setView({ mode: 'edit', quoteId: '' })}
       onOpen={(quoteId) => setView({ mode: 'edit', quoteId })}
       />
-      {/* Entrée discrète : les volets solaires restent au premier plan. */}
-      <button type="button" onClick={() => setView({ mode: 'requests', quoteId: '' })}
-        className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white/60 p-4 text-left text-sm text-slate-600">
-        <FilePlus2 size={18} className="shrink-0 text-slate-400" />
-        <span className="min-w-0">
-          <span className="block font-semibold text-slate-700">
-            Demandes à SARANGE{requests.length ? ` (${requests.length})` : ''}
-          </span>
-          <span className="block text-xs text-slate-500">Aluminium, teinte exceptionnelle, autre produit : SARANGE fait le devis.</span>
-        </span>
-      </button>
     </>
   );
 }

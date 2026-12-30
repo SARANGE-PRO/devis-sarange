@@ -1371,7 +1371,11 @@ mensuels, transport, achat-revente.
   au bureau puis le rattache par son numero dans l'admin (on garde l'id du
   devis : le numero change a chaque modification). Signe (variante signee),
   le HT du devis donne la commission (15 % par defaut, taux et base
-  reglables), dans « Mes commissions » et les releves.
+  reglables), dans « Mes commissions » et les releves. Une fois le devis
+  envoye au client, il apparait en tete de l'accueil du partenaire
+  (`PartnerOfficeQuotes.jsx`) : avancement, prix et commission par variante,
+  PDF en lecture seule (`GET /api/partner/requests?documentOf=`, envoye ou
+  signe). Le lien de signature du client n'est jamais transmis.
 - Variantes (`partner-variants.mjs`, 3 au plus) : chaque variante a sa saisie
   (volets, pose, TVA, remise) chiffree par le serveur ; le client est commun.
   Devis `variantsMode` comme au bureau, CGV figees par variante, PDF

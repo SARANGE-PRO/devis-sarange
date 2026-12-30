@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import {
   PARTNER_REQUEST_DEFAULT_RATE,
   computePartnerRequestCommission,
+  describePartnerOfficeQuote,
   getPartnerRequestIssues,
   getPartnerRequestStatus,
+  highlightedPartnerRequests,
   partnerRequestToStatementEntry,
   sanitizePartnerRequestInput,
 } from '../lib/partner/partner-request.mjs';
@@ -87,4 +89,39 @@ run('relevé : une demande signée s’ajoute aux devis du mois', () => {
   assert.equal(totals.paid, 300);
   assert.equal(totals.due, 600);
   assert.equal(months[0].quotes[0].complementary, true);
+});
+
+run('devis SARANGE rattaché : visible une fois envoyé, commission par variante', () => {
+  const options = [
+    { id: 'a', name: 'Alu', totalHt: 1000, totalTtc: 1055, cost: 400 },
+    { id: 'b', name: 'PVC', totalHt: 600, totalTtc: 633 },
+  ];
+  const state = { exists: true, status: 'sent', quoteNumber: 'DV-1', sentAt: '2026-12-30T18:28:00.000Z', signingUrl: 'secret' };
+  const sent = describePartnerOfficeQuote({ state, options, rate: 0.15 });
+  assert.deepEqual(sent.options.map((option) => option.commission), [150, 90]);
+  // Rien d'interne ni de lien de signature.
+  assert.equal(JSON.stringify(sent).includes('secret'), false);
+  assert.equal('cost' in sent.options[0], false);
+
+  assert.equal(describePartnerOfficeQuote({ state: { exists: true, status: 'draft' }, options, rate: 0.15 }), null);
+  assert.equal(describePartnerOfficeQuote({ state: { exists: false, status: 'deleted' }, options, rate: 0.15 }), null);
+  assert.equal(describePartnerOfficeQuote({ state: null, options }), null);
+
+  const signed = describePartnerOfficeQuote({ state: { ...state, status: 'signed', selectedVariantId: 'b' }, options, rate: 0.15 });
+  assert.deepEqual(signed.options.map((option) => option.name), ['PVC']);
+  // Base fixée par SARANGE : même commission quelle que soit la variante.
+  const fixed = describePartnerOfficeQuote({ state, options, rate: 0.1, baseHt: 500 });
+  assert.deepEqual(fixed.options.map((option) => option.commission), [50, 50]);
+});
+
+run('accueil partenaire : devis SARANGE en avant jusqu’à la commission payée', () => {
+  const officeQuote = { status: 'sent' };
+  const requests = [
+    { requestId: '1', status: 'quoted', officeQuote },
+    { requestId: '2', status: 'new', officeQuote: null },
+    { requestId: '3', status: 'cancelled', officeQuote },
+    { requestId: '4', status: 'signed', officeQuote, commissionPaidAt: '2026-12-30T00:00:00.000Z' },
+    { requestId: '5', status: 'signed', officeQuote },
+  ];
+  assert.deepEqual(highlightedPartnerRequests(requests).map((request) => request.requestId), ['1', '5']);
 });

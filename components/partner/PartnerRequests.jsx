@@ -3,9 +3,11 @@
 import { useState } from 'react';
 import { ArrowLeft, Loader2, Plus, RefreshCw, Send } from 'lucide-react';
 
+import { OfficeQuoteOptions, OfficeQuotePdfButton } from '@/components/partner/PartnerOfficeQuotes';
 import PartnerPhotos from '@/components/partner/PartnerPhotos';
 import { euro, formatDate, partnerFetch } from '@/components/partner/partner-fetch';
 import {
+  PARTNER_OFFICE_QUOTE_STATUSES,
   PARTNER_REQUEST_DEFAULT_RATE,
   getPartnerRequestIssues,
   getPartnerRequestStatus,
@@ -117,7 +119,9 @@ function RequestForm({ user, onCreated, onCancel }) {
 }
 
 function RequestCard({ user, request, open, onToggle }) {
-  const status = getPartnerRequestStatus(request.status);
+  // Devis parti chez le client : son avancement réel plutôt que celui de la demande.
+  const status =
+    (request.status === 'quoted' && PARTNER_OFFICE_QUOTE_STATUSES[request.officeQuote?.status]) || getPartnerRequestStatus(request.status);
   return (
     <li className="rounded-2xl border border-slate-200 bg-white shadow-sm">
       <button type="button" onClick={onToggle} className="flex w-full items-start justify-between gap-3 p-4 text-left">
@@ -139,6 +143,13 @@ function RequestCard({ user, request, open, onToggle }) {
       </button>
       {open ? (
         <div className="space-y-3 border-t border-slate-100 p-4 text-sm">
+          {request.officeQuote ? (
+            <div className="space-y-3 rounded-xl bg-orange-50/60 p-3">
+              <p className="font-bold text-slate-900">Devis SARANGE {request.officeQuote.quoteNumber}</p>
+              <OfficeQuoteOptions quote={request.officeQuote} />
+              <OfficeQuotePdfButton user={user} request={request} />
+            </div>
+          ) : null}
           <p className="whitespace-pre-line text-slate-700">{request.description}</p>
           <p className="text-slate-500">{request.withPose ? 'Avec pose' : 'Fourniture seule'}</p>
           {request.status === 'signed' ? (
@@ -155,9 +166,9 @@ function RequestCard({ user, request, open, onToggle }) {
   );
 }
 
-export default function PartnerRequests({ user, requests, loading, error, onRefresh, onClose }) {
+export default function PartnerRequests({ user, initialOpenId = '', requests, loading, error, onRefresh, onClose }) {
   const [creating, setCreating] = useState(false);
-  const [openId, setOpenId] = useState('');
+  const [openId, setOpenId] = useState(initialOpenId);
 
   return (
     <div className="space-y-4">
