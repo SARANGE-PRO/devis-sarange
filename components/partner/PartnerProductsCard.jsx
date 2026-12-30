@@ -35,6 +35,7 @@ export const newPartnerProduct = (productId = 'fenetre-2v') => {
     heightMm: '',
     quantity: 1,
     color: 'blanc',
+    unitPriceHt: '',
     glazing: 'VI-01',
     doorFilling: 'vitree',
     ob: false,
@@ -56,10 +57,14 @@ export const partnerProductsFromInput = (products = []) =>
     quantity: product.quantity || 1,
   }));
 
+/** Prix HT saisi (virgule acceptée) ; 0 si vide ou illisible. */
+const typedPrice = (value) => Math.max(0, Number(String(value ?? '').replace(',', '.')) || 0);
+
 /** État de l'écran → saisie envoyée au serveur. */
 export const partnerProductsToInput = (products = []) =>
-  products.map((product) => ({
+  products.map(({ unitPriceHt, ...product }) => ({
     ...product,
+    ...(typedPrice(unitPriceHt) ? { unitPriceHt: typedPrice(unitPriceHt) } : {}),
     widthMm: Number(product.widthMm) || 0,
     heightMm: Number(product.heightMm) || 0,
     quantity: Number(product.quantity) || 0,
@@ -102,7 +107,7 @@ export default function PartnerProductsCard({ products, onChange, lines, withPos
         <h2 className="text-base font-bold text-slate-900">Fenêtres, portes et autres volets</h2>
       </div>
       <p className="mb-3 text-xs text-slate-500">
-        PVC blanc ou bicolore blanc / gris 7016 (volets : blanc ou 7016). Autre teinte, aluminium ou forme spéciale : demande à SARANGE.
+        PVC blanc ou bicolore blanc / gris 7016 (volets : blanc, 7016 ou chêne doré). Autre teinte, aluminium ou forme spéciale : demande à SARANGE.
       </p>
 
       <div className="space-y-3">
@@ -120,6 +125,7 @@ export default function PartnerProductsCard({ products, onChange, lines, withPos
                     const nextColors = partnerProductColors(next.id);
                     update(product.id, {
                       productId: next.id,
+                      unitPriceHt: '',
                       color: nextColors.some((color) => color.id === product.color) ? product.color : nextColors[0].id,
                       ob: next.ob ? product.ob : false,
                       vent: next.vent ? product.vent : false,
@@ -161,6 +167,11 @@ export default function PartnerProductsCard({ products, onChange, lines, withPos
                     {colors.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}
                   </select>
                 </Field>
+                <Field label="Prix HT / unité" className="col-span-3 md:col-span-1">
+                  <input className={inputClass} type="number" inputMode="decimal" min={0} step="0.01"
+                    placeholder={line && !line.error ? String(line.publicUnitHt) : 'Prix SARANGE'}
+                    value={product.unitPriceHt} onChange={(event) => update(product.id, { unitPriceHt: event.target.value })} />
+                </Field>
                 {type.door ? (
                   <Field label="Porte" className="col-span-3 md:col-span-1">
                     <select className={inputClass} value={product.doorFilling} onChange={(event) => update(product.id, { doorFilling: event.target.value })}>
@@ -196,6 +207,11 @@ export default function PartnerProductsCard({ products, onChange, lines, withPos
                   <input className={inputClass} maxLength={400} placeholder="ex. dépose de l'ancienne fenêtre bois, appui à reprendre"
                     value={product.siteNote} onChange={(event) => update(product.id, { siteNote: event.target.value })} />
                 </Field>
+              ) : null}
+              {!clientScreen && line && !line.error && typedPrice(product.unitPriceHt) > 0 && typedPrice(product.unitPriceHt) < line.publicUnitHt ? (
+                <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">
+                  Prix minimum : {euro(line.publicUnitHt)} HT. Pour baisser, utilisez la remise.
+                </p>
               ) : null}
               {line ? (
                 line.error ? (

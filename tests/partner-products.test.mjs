@@ -126,6 +126,48 @@ run('prix du bureau : même calcul que le sélecteur, catalogue appliqué, hors 
   assert.equal(deco.drawing.panneauDecoratif, true);
 });
 
+run('volets chêne doré : filaire, radio et manuel, plus-value du bureau, teinte sur le devis et le schéma', () => {
+  for (const productId of ['volet-filaire', 'volet-radio', 'volet-manuel']) {
+    const base = { productId, widthMm: 1200, heightMm: 1000, quantity: 1 };
+    const [blanc, gris, chene] = priced(['blanc', 'ral-7016', 'chene-dore'].map((color) => ({ ...base, color })));
+    assert.equal(chene.color, 'chene-dore');
+    assert.ok(chene.officeUnitHt > blanc.officeUnitHt);
+    assert.equal(chene.officeUnitHt, gris.officeUnitHt);
+    assert.match(chene.designation, /Chêne doré/);
+    assert.equal(chene.drawing.svgColor, '#8B5A2B');
+  }
+  const [fenetre] = sanitizePartnerProductsInput([{ productId: 'fenetre-2v', color: 'chene-dore' }]);
+  assert.equal(fenetre.color, 'blanc', 'chêne doré : volets seulement');
+  const solaire = buildPartnerDrawingItem({ widthMm: 1200, heightMm: 1000, partnerLine: { kind: 'volet', color: 'chene-dore' } });
+  assert.equal(solaire.svgColor, '#8B5A2B');
+});
+
+run('prix relevé par le partenaire : toutes teintes, jamais sous le prix SARANGE, devis au centime', () => {
+  for (const color of ['blanc', 'ral-7016', 'chene-dore']) {
+    const raw = { id: 'p1', productId: 'volet-radio', widthMm: 1200, heightMm: 1000, quantity: 3, color };
+    const price = (unitPriceHt) =>
+      computePartnerDossier({
+        tarif,
+        model,
+        dossier: sanitizePartnerDossierInput({ withPose: true, vatRate: 10 }),
+        products: priced([{ ...raw, unitPriceHt }]),
+      });
+    const normal = price(undefined);
+    const raised = price(450.5);
+    const [line] = raised.products.lines;
+    assert.equal(line.publicUnitHt, normal.products.lines[0].unitHt);
+    assert.equal(line.unitHt, 450.5);
+    assert.equal(line.totalHt, 1351.5);
+    assert.ok(raised.partner.amount > normal.partner.amount);
+    assert.equal(price(1).products.lines[0].unitHt, normal.products.lines[0].unitHt, 'prix plus bas ignoré');
+    const pricing = toPartnerView(raised);
+    const totals = computeQuoteTotals(buildPartnerCartItems({ pricing, details: {} }), 10);
+    assert.ok(pdfTotalsMatch(pricing, { totalHT: totals.totalHT, totalTTC: totals.totalTTC }));
+  }
+  const [vide, lettres] = sanitizePartnerProductsInput([{ unitPriceHt: '' }, { unitPriceHt: 'abc' }]);
+  assert.ok(!('unitPriceHt' in vide) && !('unitPriceHt' in lettres));
+});
+
 run('pose : barème par famille, palier choisi sur le nombre total d’appareils', () => {
   assert.equal(getPartnerProductPosePrice('menuiserie', 1), 340);
   assert.equal(getPartnerProductPosePrice('menuiserie', 3), 280);

@@ -47,6 +47,7 @@ import { uploadQuoteDeliveryPdf } from '@/lib/quote-delivery-upload';
 const COLORS = [
   { id: 'blanc', label: 'Blanc' },
   { id: 'ral-7016', label: 'Gris anthracite RAL 7016' },
+  { id: 'chene-dore', label: 'Chêne doré' },
   { id: 'autre', label: 'Autre teinte (prix à confirmer)' },
 ];
 

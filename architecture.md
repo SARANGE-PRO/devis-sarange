@@ -1382,7 +1382,8 @@ mensuels, transport, achat-revente.
   la commission, la liste et les releves.
 - Fenetres, portes-fenetres, coulissant 2 vantaux, porte d'entree (vitree,
   pleine, panneau decoratif) et volets roulants radio / filaire / manuel, en
-  PVC blanc ou bicolore blanc / 7016 (volets : blanc ou 7016), section
+  PVC blanc ou bicolore blanc / 7016 (volets : blanc, 7016 ou chene dore),
+  section
   discrete sous les volets solaires (`PartnerProductsCard.jsx`, saisie
   `dossier.products`) :
   - prix = prix de l'application du bureau x 0,80 : ligne fabriquee par
@@ -1392,6 +1393,9 @@ mensuels, transport, achat-revente.
     (`users/{owner}/catalogue/config` : coefficients, options, vitrages) est
     lu par `partner-catalogue-service.js` (cache 5 min) et applique avant le
     calcul ; hors grille ou sans prix : refuse (demande a SARANGE) ;
+  - prix unitaire relevable par le partenaire (`unitPriceHt`), jamais sous le
+    prix calcule ; volets solaires en chene dore : grille + 15 %
+    (`PARTNER_COLORS`, `partner-pricing.mjs`) ;
   - pose : bareme par famille (`partner-products.mjs` : volets 300 a 210,
     menuiseries 340 a 250, portes 490 a 400), palier choisi sur le nombre
     TOTAL d'appareils du chantier, volets solaires compris (le palier des

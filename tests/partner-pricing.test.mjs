@@ -201,6 +201,32 @@ run('teinte hors standard : prix en attente, estimation seulement, puis prix val
   assert.equal(priced.status.canSend, true);
 });
 
+run('chêne doré : plus-value sur la grille, envoyable, prix relevable', () => {
+  const quote = (color, extra = {}) =>
+    computePartnerDossier({
+      tarif,
+      model: syntheticModel,
+      dossier: sanitizePartnerDossierInput({
+        volets: [{ id: 'v', widthMm: 1200, heightMm: 1000, quantity: 2, color, ...extra }],
+      }),
+    });
+  const blanc = quote('blanc');
+  const chene = quote('chene-dore');
+  const gridTtc = findTariffSize(tarif, 1200, 1000).publicTtc;
+  assert.equal(chene.lines[0].color, 'chene-dore');
+  assert.equal(chene.lines[0].pricePending, false);
+  near(chene.lines[0].unitHt, Math.round(gridTtc * 1.15) / 1.2);
+  assert.equal(chene.status.canSend, true);
+  assert.ok(chene.internal.costs.volets > blanc.internal.costs.volets, 'coût majoré avec la teinte');
+  assert.equal(quote('ral-7016').lines[0].unitHt, blanc.lines[0].unitHt, '7016 inchangé');
+
+  for (const color of ['blanc', 'ral-7016', 'chene-dore']) {
+    const raised = quote(color, { unitPriceHt: 700 });
+    assert.equal(raised.totals.ht, 1400);
+    assert.equal(raised.partner.amount, 210, '15 % du prix relevé');
+  }
+});
+
 run('évacuation hors commission, livraison exclue à son coût réel', () => {
   const result = computePartnerDossier({
     tarif,
